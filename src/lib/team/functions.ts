@@ -372,3 +372,46 @@ export const getAvatarUrl = createServerFn({ method: "POST" })
       .createSignedUrl(data.path, 3600);
     return result?.signedUrl ?? null;
   });
+export const getPublicRsvpData = createServerFn({ method: "GET" }).handler(async () => {
+  const { supabaseAdmin } = await import("./session.server");
+  const now = new Date().toISOString();
+
+  const [membersRes, matchesRes] = await Promise.all([
+    supabaseAdmin
+      .from("users")
+      .select("id, full_name, avatar_url, position, jersey_number")
+      .eq("status", "approved")
+      .order("full_name", { ascending: true }),
+    supabaseAdmin
+      .from("matches")
+      .select("*, attendance(user_id, response)")
+      .gte("starts_at", now)
+      .order("starts_at", { ascending: true })
+      .limit(1),
+  ]);
+
+  return {
+    members: membersRes.data ?? [],
+    nextMatch: matchesRes.data?.[0] ?? null,
+  };
+});
+
+export const submitPublicRsvp = createServerFn({ method: "POST" })
+  .inputValidator(
+    z.object({
+      userId: id,
+      matchId: id,
+      response: z.enum(["in", "out"]),
+    })
+  )
+  .handler(async ({ data }) => {
+    const { supabaseAdmin } = await import("./session.server");
+    const { error } = await supabaseAdmin.rpc("team_rsvp", {
+      p_user: data.userId,
+      p_match: data.matchId,
+      p_response: data.response,
+    });
+    if (error) throw new Error("خطا در ثبت رای، دوباره امتحان کنید.");
+    return { success: true };
+  });
+
