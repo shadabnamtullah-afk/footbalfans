@@ -16,6 +16,7 @@ import {
   ArrowLeft,
   Goal,
   Pencil,
+  Send,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { teamOptions } from "@/lib/team/queries";
@@ -161,11 +162,21 @@ function shareMatch(match: Match, members: Member[]) {
   const text = `⚽ Footballfans\n${match.title}\n📅 ${dateFa(match.starts_at, true)} · ${timeFa(match.starts_at)}\n📍 ${match.location}\n💰 ${money(match.cost)}\n\nبازیکنان حاضر:\n${names || "هنوز کسی ثبت‌نام نکرده"}\n${waiting ? `\nلیست انتظار: ${waiting}` : ""}\n${fa(r.remaining)} جای خالی`;
   window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
 }
+function shareRsvpLink(match?: Match) {
+  const rsvpUrl = `${window.location.origin}/rsvp`;
+  const text = match
+    ? `⚽ Footballfans - اعلام حضور سریع\n${match.title}\n📅 ${dateFa(match.starts_at, true)} · ${timeFa(match.starts_at)}\n📍 ${match.location}\n\nبرای ثبت حضور یا غیاب، روی لینک زیر بزنید و اسم خودتان را انتخاب کنید:\n${rsvpUrl}`
+    : `⚽ Footballfans - اعلام حضور سریع در بازی هفتگی\n\nبرای ثبت حضور یا غیاب، روی لینک زیر بزنید و اسم خودتان را انتخاب کنید:\n${rsvpUrl}`;
+  window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+}
 export function MatchesPage() {
   const { data } = useSuspenseQuery(teamOptions);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Match>();
   const [tab, setTab] = useState("upcoming");
+  const upcomingMatches = data.matches
+    .filter((m) => new Date(m.starts_at) > new Date())
+    .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
   const matches = data.matches
     .filter((m) =>
       tab === "upcoming" ? new Date(m.starts_at) > new Date() : new Date(m.starts_at) <= new Date(),
@@ -178,17 +189,25 @@ export function MatchesPage() {
   return (
     <>
       <Heading title="بازی‌های هفتگی" subtitle="قرار این هفته‌مان را از دست نده!">
-        {data.me.role === "admin" && (
-          <Button
-            onClick={() => {
-              setEditing(undefined);
-              setOpen(true);
-            }}
-          >
-            <Plus />
-            بازی تازه
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {data.me.role === "admin" && (
+            <>
+              <Button variant="outline" onClick={() => shareRsvpLink(upcomingMatches[0])}>
+                <Send />
+                ارسال لینک رای‌گیری
+              </Button>
+              <Button
+                onClick={() => {
+                  setEditing(undefined);
+                  setOpen(true);
+                }}
+              >
+                <Plus />
+                بازی تازه
+              </Button>
+            </>
+          )}
+        </div>
       </Heading>
       <div className="filter-tabs">
         <Button
@@ -209,6 +228,7 @@ export function MatchesPage() {
       <div className="match-list">
         {matches.map((match) => {
           const r = roster(match);
+          const isUpcoming = new Date(match.starts_at) > new Date();
           return (
             <article className="match-card" key={match.id}>
               <div className="match-card-top">
@@ -294,10 +314,18 @@ export function MatchesPage() {
               </div>
               <div className="match-card-actions">
                 <RsvpButtons match={match} />
-                <Button variant="ghost" onClick={() => shareMatch(match, data.members)}>
-                  <Share2 />
-                  ارسال لیست در واتساپ
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {isUpcoming && (
+                    <Button variant="outline" onClick={() => shareRsvpLink(match)}>
+                      <Send />
+                      لینک رای‌گیری
+                    </Button>
+                  )}
+                  <Button variant="ghost" onClick={() => shareMatch(match, data.members)}>
+                    <Share2 />
+                    ارسال لیست در واتساپ
+                  </Button>
+                </div>
               </div>
             </article>
           );
