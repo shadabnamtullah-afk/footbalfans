@@ -9,6 +9,7 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as RsvpRouteImport } from './routes/rsvp'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as TeamRouteImport } from './routes/_team'
 import { Route as AuthRouteImport } from './routes/auth'
@@ -23,6 +24,11 @@ import { Route as TeamTimerRouteImport } from './routes/_team.timer'
 import { Route as TeamWallRouteImport } from './routes/_team.wall'
 import { Route as ApiPublicTeamLiveRouteImport } from './routes/api/public/team-live'
 
+const RsvpRoute = RsvpRouteImport.update({
+  id: '/rsvp',
+  path: '/rsvp',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
@@ -91,6 +97,7 @@ const ApiPublicTeamLiveRoute = ApiPublicTeamLiveRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/rsvp': typeof RsvpRoute
   '/admin': typeof TeamAdminRoute
   '/budget': typeof TeamBudgetRoute
   '/leaderboard': typeof TeamLeaderboardRoute
@@ -105,6 +112,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/rsvp': typeof RsvpRoute
   '/admin': typeof TeamAdminRoute
   '/budget': typeof TeamBudgetRoute
   '/leaderboard': typeof TeamLeaderboardRoute
@@ -121,6 +129,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_team': typeof TeamRouteWithChildren
   '/auth': typeof AuthRoute
+  '/rsvp': typeof RsvpRoute
   '/_team/admin': typeof TeamAdminRoute
   '/_team/budget': typeof TeamBudgetRoute
   '/_team/leaderboard': typeof TeamLeaderboardRoute
@@ -137,6 +146,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/auth'
+    | '/rsvp'
     | '/admin'
     | '/budget'
     | '/leaderboard'
@@ -151,6 +161,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/auth'
+    | '/rsvp'
     | '/admin'
     | '/budget'
     | '/leaderboard'
@@ -166,6 +177,7 @@ export interface FileRouteTypes {
     | '/'
     | '/_team'
     | '/auth'
+    | '/rsvp'
     | '/_team/admin'
     | '/_team/budget'
     | '/_team/leaderboard'
@@ -182,11 +194,19 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   TeamRoute: typeof TeamRouteWithChildren
   AuthRoute: typeof AuthRoute
+  RsvpRoute: typeof RsvpRoute
   ApiPublicTeamLiveRoute: typeof ApiPublicTeamLiveRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/rsvp': {
+      id: '/rsvp'
+      path: '/rsvp'
+      fullPath: '/rsvp'
+      preLoaderRoute: typeof RsvpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/': {
       id: '/'
       path: '/'
@@ -311,6 +331,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   TeamRoute: TeamRouteWithChildren,
   AuthRoute: AuthRoute,
+  RsvpRoute: RsvpRoute,
   ApiPublicTeamLiveRoute: ApiPublicTeamLiveRoute,
 }
 export const routeTree = rootRouteImport
@@ -318,11 +339,10 @@ export const routeTree = rootRouteImport
   ._addFileTypes<FileRouteTypes>()
 
 import type { getRouter } from './router.tsx'
-import type { startInstance } from './start.ts'
+import type { createStart } from '@tanstack/react-start'
 declare module '@tanstack/react-start' {
   interface Register {
     ssr: true
     router: Awaited<ReturnType<typeof getRouter>>
-    config: Awaited<ReturnType<typeof startInstance.getOptions>>
   }
 }
