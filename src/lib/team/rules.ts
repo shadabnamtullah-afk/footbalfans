@@ -69,7 +69,7 @@ export const canEditBudget = (member: Pick<Member, "status" | "role">) =>
 export const canCompleteTask = (member: Pick<Member, "id" | "status">, ownerId: string) =>
   canAccess(member) && member.id === ownerId;
 export const fa = (n: number) => new Intl.NumberFormat("fa-IR").format(n);
-export const money = (n: number) => `${fa(n)} تومان`;
+export const money = (n: number) => `${fa(n)} €`;
 export const dateFa = (d: string, full = false) =>
   new Intl.DateTimeFormat("fa-IR", {
     day: "numeric",

@@ -102,7 +102,7 @@ export function MatchForm({
               required
             />
           </Field>
-          <Field label="هزینه هر نفر (تومان)">
+          <Field label="هزینه هر نفر (€)">
             <input
               aria-label="هزینه هر نفر"
               type="number"
@@ -429,7 +429,7 @@ export function Dashboard() {
             <p className="stat-label">موجودی صندوق</p>
             <div className="stat-value">
               {fa(data.summary.balance)}
-              <small>تومان</small>
+              <small>€</small>
             </div>
             <div className="stat-sub">شفاف، برای همه تیم</div>
           </div>
@@ -535,7 +535,7 @@ export function Dashboard() {
                     <div className={`row-value ${t.kind === "income" ? "income" : "expense"}`}>
                       {t.kind === "income" ? "+" : "−"}
                       {fa(t.amount)}
-                      <small>تومان</small>
+                      <small>€</small>
                     </div>
                   </div>
                 ))}

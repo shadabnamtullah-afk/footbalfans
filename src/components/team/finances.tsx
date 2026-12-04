@@ -42,7 +42,7 @@ export function BudgetPage() {
         <div>
           <p>موجودی صندوق تیم</p>
           <h2>
-            {fa(data.summary.balance)} <small>تومان</small>
+            {fa(data.summary.balance)} <small>€</small>
           </h2>
         </div>
         <div className="balance-breakdown">
@@ -172,7 +172,7 @@ export function BudgetPage() {
               maxLength={300}
             />
           </Field>
-          <Field label="مبلغ (تومان)">
+          <Field label="مبلغ (€)">
             <input
               name="amount"
               aria-label="مبلغ"
