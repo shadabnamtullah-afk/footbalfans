@@ -19,6 +19,7 @@ import { Route as TeamMatchesRouteImport } from './routes/_team.matches'
 import { Route as TeamOverviewRouteImport } from './routes/_team.overview'
 import { Route as TeamProfileRouteImport } from './routes/_team.profile'
 import { Route as TeamTasksRouteImport } from './routes/_team.tasks'
+import { Route as TeamTimerRouteImport } from './routes/_team.timer'
 import { Route as TeamWallRouteImport } from './routes/_team.wall'
 import { Route as ApiPublicTeamLiveRouteImport } from './routes/api/public/team-live'
 
@@ -71,6 +72,11 @@ const TeamTasksRoute = TeamTasksRouteImport.update({
   path: '/tasks',
   getParentRoute: () => TeamRoute,
 } as any)
+const TeamTimerRoute = TeamTimerRouteImport.update({
+  id: '/timer',
+  path: '/timer',
+  getParentRoute: () => TeamRoute,
+} as any)
 const TeamWallRoute = TeamWallRouteImport.update({
   id: '/wall',
   path: '/wall',
@@ -92,6 +98,7 @@ export interface FileRoutesByFullPath {
   '/overview': typeof TeamOverviewRoute
   '/profile': typeof TeamProfileRoute
   '/tasks': typeof TeamTasksRoute
+  '/timer': typeof TeamTimerRoute
   '/wall': typeof TeamWallRoute
   '/api/public/team-live': typeof ApiPublicTeamLiveRoute
 }
@@ -105,6 +112,7 @@ export interface FileRoutesByTo {
   '/overview': typeof TeamOverviewRoute
   '/profile': typeof TeamProfileRoute
   '/tasks': typeof TeamTasksRoute
+  '/timer': typeof TeamTimerRoute
   '/wall': typeof TeamWallRoute
   '/api/public/team-live': typeof ApiPublicTeamLiveRoute
 }
@@ -120,6 +128,7 @@ export interface FileRoutesById {
   '/_team/overview': typeof TeamOverviewRoute
   '/_team/profile': typeof TeamProfileRoute
   '/_team/tasks': typeof TeamTasksRoute
+  '/_team/timer': typeof TeamTimerRoute
   '/_team/wall': typeof TeamWallRoute
   '/api/public/team-live': typeof ApiPublicTeamLiveRoute
 }
@@ -135,6 +144,7 @@ export interface FileRouteTypes {
     | '/overview'
     | '/profile'
     | '/tasks'
+    | '/timer'
     | '/wall'
     | '/api/public/team-live'
   fileRoutesByTo: FileRoutesByTo
@@ -148,6 +158,7 @@ export interface FileRouteTypes {
     | '/overview'
     | '/profile'
     | '/tasks'
+    | '/timer'
     | '/wall'
     | '/api/public/team-live'
   id:
@@ -162,6 +173,7 @@ export interface FileRouteTypes {
     | '/_team/overview'
     | '/_team/profile'
     | '/_team/tasks'
+    | '/_team/timer'
     | '/_team/wall'
     | '/api/public/team-live'
   fileRoutesById: FileRoutesById
@@ -245,6 +257,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TeamTasksRouteImport
       parentRoute: typeof TeamRoute
     }
+    '/_team/timer': {
+      id: '/_team/timer'
+      path: '/timer'
+      fullPath: '/timer'
+      preLoaderRoute: typeof TeamTimerRouteImport
+      parentRoute: typeof TeamRoute
+    }
     '/_team/wall': {
       id: '/_team/wall'
       path: '/wall'
@@ -270,6 +289,7 @@ interface TeamRouteChildren {
   TeamOverviewRoute: typeof TeamOverviewRoute
   TeamProfileRoute: typeof TeamProfileRoute
   TeamTasksRoute: typeof TeamTasksRoute
+  TeamTimerRoute: typeof TeamTimerRoute
   TeamWallRoute: typeof TeamWallRoute
 }
 
@@ -281,6 +301,7 @@ const TeamRouteChildren: TeamRouteChildren = {
   TeamOverviewRoute: TeamOverviewRoute,
   TeamProfileRoute: TeamProfileRoute,
   TeamTasksRoute: TeamTasksRoute,
+  TeamTimerRoute: TeamTimerRoute,
   TeamWallRoute: TeamWallRoute,
 }
 
