@@ -12,7 +12,8 @@ import {
   ShieldCheck,
   LogOut,
   Bell,
-  ChevronLeft,
+  ChevronLeft, 
+  Timer,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { signOut } from "@/lib/team/functions";
@@ -25,6 +26,7 @@ export const navItems = [
   { to: "/leaderboard", label: "جدول حاضری", icon: Trophy },
   { to: "/budget", label: "صندوق تیم", icon: Wallet },
   { to: "/tasks", label: "تقسیم کارها", icon: ClipboardList },
+  { to: "/timer", label: "تایمر بازی", icon: Timer },
   { to: "/wall", label: "رختکن تیم", icon: MessagesSquare },
   { to: "/profile", label: "پروفایل من", icon: UserRound },
 ] as const;
@@ -58,7 +60,7 @@ export function TeamLayout() {
         <Brand />
         <div className="nav-label">فضای تیم</div>
         <nav className="sidebar-nav">
-          {navItems.slice(0, 6).map((i) => (
+          {navItems.slice(0, 7).map((i) => (
             <Link key={i.to} to={i.to} className={`nav-item${path === i.to ? " active" : ""}`}>
               <i.icon />
               {i.label}
