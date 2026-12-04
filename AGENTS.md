@@ -28,3 +28,9 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Team application architecture
+- Custom phone/PIN identities use encrypted HttpOnly sessions and server-only database access; no public Data API grants, because these accounts are independent of Cloud Auth.
+- Keep roles in user_roles and credential hashes server-only; validate approval and role on every private operation, because client UI is not an authorization boundary.
+- Capacity is allocated in a locked database operation and derived in chronological order; this prevents simultaneous registrations exceeding available places.
+- Shared UI and domain rules live in focused team modules; route files provide page identity and metadata without duplicating feature logic.

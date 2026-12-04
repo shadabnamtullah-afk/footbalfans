@@ -10,33 +10,167 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as TeamRouteImport } from './routes/_team'
+import { Route as AuthRouteImport } from './routes/auth'
+import { Route as TeamAdminRouteImport } from './routes/_team.admin'
+import { Route as TeamBudgetRouteImport } from './routes/_team.budget'
+import { Route as TeamLeaderboardRouteImport } from './routes/_team.leaderboard'
+import { Route as TeamMatchesRouteImport } from './routes/_team.matches'
+import { Route as TeamOverviewRouteImport } from './routes/_team.overview'
+import { Route as TeamProfileRouteImport } from './routes/_team.profile'
+import { Route as TeamTasksRouteImport } from './routes/_team.tasks'
+import { Route as TeamWallRouteImport } from './routes/_team.wall'
+import { Route as ApiPublicTeamLiveRouteImport } from './routes/api/public/team-live'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TeamRoute = TeamRouteImport.update({
+  id: '/_team',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthRoute = AuthRouteImport.update({
+  id: '/auth',
+  path: '/auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TeamAdminRoute = TeamAdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => TeamRoute,
+} as any)
+const TeamBudgetRoute = TeamBudgetRouteImport.update({
+  id: '/budget',
+  path: '/budget',
+  getParentRoute: () => TeamRoute,
+} as any)
+const TeamLeaderboardRoute = TeamLeaderboardRouteImport.update({
+  id: '/leaderboard',
+  path: '/leaderboard',
+  getParentRoute: () => TeamRoute,
+} as any)
+const TeamMatchesRoute = TeamMatchesRouteImport.update({
+  id: '/matches',
+  path: '/matches',
+  getParentRoute: () => TeamRoute,
+} as any)
+const TeamOverviewRoute = TeamOverviewRouteImport.update({
+  id: '/overview',
+  path: '/overview',
+  getParentRoute: () => TeamRoute,
+} as any)
+const TeamProfileRoute = TeamProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
+  getParentRoute: () => TeamRoute,
+} as any)
+const TeamTasksRoute = TeamTasksRouteImport.update({
+  id: '/tasks',
+  path: '/tasks',
+  getParentRoute: () => TeamRoute,
+} as any)
+const TeamWallRoute = TeamWallRouteImport.update({
+  id: '/wall',
+  path: '/wall',
+  getParentRoute: () => TeamRoute,
+} as any)
+const ApiPublicTeamLiveRoute = ApiPublicTeamLiveRouteImport.update({
+  id: '/api/public/team-live',
+  path: '/api/public/team-live',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/auth': typeof AuthRoute
+  '/admin': typeof TeamAdminRoute
+  '/budget': typeof TeamBudgetRoute
+  '/leaderboard': typeof TeamLeaderboardRoute
+  '/matches': typeof TeamMatchesRoute
+  '/overview': typeof TeamOverviewRoute
+  '/profile': typeof TeamProfileRoute
+  '/tasks': typeof TeamTasksRoute
+  '/wall': typeof TeamWallRoute
+  '/api/public/team-live': typeof ApiPublicTeamLiveRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/auth': typeof AuthRoute
+  '/admin': typeof TeamAdminRoute
+  '/budget': typeof TeamBudgetRoute
+  '/leaderboard': typeof TeamLeaderboardRoute
+  '/matches': typeof TeamMatchesRoute
+  '/overview': typeof TeamOverviewRoute
+  '/profile': typeof TeamProfileRoute
+  '/tasks': typeof TeamTasksRoute
+  '/wall': typeof TeamWallRoute
+  '/api/public/team-live': typeof ApiPublicTeamLiveRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/_team': typeof TeamRouteWithChildren
+  '/auth': typeof AuthRoute
+  '/_team/admin': typeof TeamAdminRoute
+  '/_team/budget': typeof TeamBudgetRoute
+  '/_team/leaderboard': typeof TeamLeaderboardRoute
+  '/_team/matches': typeof TeamMatchesRoute
+  '/_team/overview': typeof TeamOverviewRoute
+  '/_team/profile': typeof TeamProfileRoute
+  '/_team/tasks': typeof TeamTasksRoute
+  '/_team/wall': typeof TeamWallRoute
+  '/api/public/team-live': typeof ApiPublicTeamLiveRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths:
+    | '/'
+    | '/auth'
+    | '/admin'
+    | '/budget'
+    | '/leaderboard'
+    | '/matches'
+    | '/overview'
+    | '/profile'
+    | '/tasks'
+    | '/wall'
+    | '/api/public/team-live'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to:
+    | '/'
+    | '/auth'
+    | '/admin'
+    | '/budget'
+    | '/leaderboard'
+    | '/matches'
+    | '/overview'
+    | '/profile'
+    | '/tasks'
+    | '/wall'
+    | '/api/public/team-live'
+  id:
+    | '__root__'
+    | '/'
+    | '/_team'
+    | '/auth'
+    | '/_team/admin'
+    | '/_team/budget'
+    | '/_team/leaderboard'
+    | '/_team/matches'
+    | '/_team/overview'
+    | '/_team/profile'
+    | '/_team/tasks'
+    | '/_team/wall'
+    | '/api/public/team-live'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  TeamRoute: typeof TeamRouteWithChildren
+  AuthRoute: typeof AuthRoute
+  ApiPublicTeamLiveRoute: typeof ApiPublicTeamLiveRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +182,115 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_team': {
+      id: '/_team'
+      path: ''
+      fullPath: '/'
+      preLoaderRoute: typeof TeamRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/auth': {
+      id: '/auth'
+      path: '/auth'
+      fullPath: '/auth'
+      preLoaderRoute: typeof AuthRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_team/admin': {
+      id: '/_team/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof TeamAdminRouteImport
+      parentRoute: typeof TeamRoute
+    }
+    '/_team/budget': {
+      id: '/_team/budget'
+      path: '/budget'
+      fullPath: '/budget'
+      preLoaderRoute: typeof TeamBudgetRouteImport
+      parentRoute: typeof TeamRoute
+    }
+    '/_team/leaderboard': {
+      id: '/_team/leaderboard'
+      path: '/leaderboard'
+      fullPath: '/leaderboard'
+      preLoaderRoute: typeof TeamLeaderboardRouteImport
+      parentRoute: typeof TeamRoute
+    }
+    '/_team/matches': {
+      id: '/_team/matches'
+      path: '/matches'
+      fullPath: '/matches'
+      preLoaderRoute: typeof TeamMatchesRouteImport
+      parentRoute: typeof TeamRoute
+    }
+    '/_team/overview': {
+      id: '/_team/overview'
+      path: '/overview'
+      fullPath: '/overview'
+      preLoaderRoute: typeof TeamOverviewRouteImport
+      parentRoute: typeof TeamRoute
+    }
+    '/_team/profile': {
+      id: '/_team/profile'
+      path: '/profile'
+      fullPath: '/profile'
+      preLoaderRoute: typeof TeamProfileRouteImport
+      parentRoute: typeof TeamRoute
+    }
+    '/_team/tasks': {
+      id: '/_team/tasks'
+      path: '/tasks'
+      fullPath: '/tasks'
+      preLoaderRoute: typeof TeamTasksRouteImport
+      parentRoute: typeof TeamRoute
+    }
+    '/_team/wall': {
+      id: '/_team/wall'
+      path: '/wall'
+      fullPath: '/wall'
+      preLoaderRoute: typeof TeamWallRouteImport
+      parentRoute: typeof TeamRoute
+    }
+    '/api/public/team-live': {
+      id: '/api/public/team-live'
+      path: '/api/public/team-live'
+      fullPath: '/api/public/team-live'
+      preLoaderRoute: typeof ApiPublicTeamLiveRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
+interface TeamRouteChildren {
+  TeamAdminRoute: typeof TeamAdminRoute
+  TeamBudgetRoute: typeof TeamBudgetRoute
+  TeamLeaderboardRoute: typeof TeamLeaderboardRoute
+  TeamMatchesRoute: typeof TeamMatchesRoute
+  TeamOverviewRoute: typeof TeamOverviewRoute
+  TeamProfileRoute: typeof TeamProfileRoute
+  TeamTasksRoute: typeof TeamTasksRoute
+  TeamWallRoute: typeof TeamWallRoute
+}
+
+const TeamRouteChildren: TeamRouteChildren = {
+  TeamAdminRoute: TeamAdminRoute,
+  TeamBudgetRoute: TeamBudgetRoute,
+  TeamLeaderboardRoute: TeamLeaderboardRoute,
+  TeamMatchesRoute: TeamMatchesRoute,
+  TeamOverviewRoute: TeamOverviewRoute,
+  TeamProfileRoute: TeamProfileRoute,
+  TeamTasksRoute: TeamTasksRoute,
+  TeamWallRoute: TeamWallRoute,
+}
+
+const TeamRouteWithChildren = TeamRoute._addFileChildren(TeamRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  TeamRoute: TeamRouteWithChildren,
+  AuthRoute: AuthRoute,
+  ApiPublicTeamLiveRoute: ApiPublicTeamLiveRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

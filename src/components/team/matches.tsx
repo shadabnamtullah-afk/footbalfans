@@ -1,0 +1,599 @@
+import { useState } from "react";
+import { useSuspenseQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import {
+  CalendarDays,
+  MapPin,
+  Clock3,
+  Users,
+  Plus,
+  Check,
+  X,
+  Share2,
+  Wallet,
+  Trophy,
+  ClipboardList,
+  ArrowLeft,
+  Goal,
+  Pencil,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { teamOptions } from "@/lib/team/queries";
+import { roster, fa, money, dateFa, timeFa, type Match, type Member } from "@/lib/team/rules";
+import court from "@/assets/futsal-court.jpg.asset.json";
+import {
+  Heading,
+  Section,
+  Avatar,
+  Empty,
+  Modal,
+  Field,
+  useAction,
+  ActionError,
+  SaveButton,
+} from "./shared";
+export function MatchForm({
+  open,
+  onClose,
+  match,
+}: {
+  open: boolean;
+  onClose: () => void;
+  match?: Match | undefined;
+}) {
+  const action = useAction();
+  return (
+    <Modal open={open} onClose={onClose} title={match ? "ویرایش بازی" : "بازی تازه"}>
+      <form
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const f = new FormData(e.currentTarget);
+          await action
+            .mutateAsync({
+              action: "match",
+              ...(match ? { id: match.id } : {}),
+              title: String(f.get("title")),
+              starts_at: new Date(String(f.get("date"))).toISOString(),
+              location: String(f.get("location")),
+              max_players: Number(f.get("max")),
+              cost: Number(f.get("cost")),
+            })
+            .then(onClose)
+            .catch(() => {});
+        }}
+      >
+        <Field label="عنوان بازی">
+          <input
+            aria-label="عنوان بازی"
+            name="title"
+            defaultValue={match?.title ?? "بازی هفتگی"}
+            required
+            maxLength={80}
+          />
+        </Field>
+        <Field label="تاریخ و ساعت">
+          <input
+            aria-label="تاریخ و ساعت"
+            type="datetime-local"
+            name="date"
+            dir="ltr"
+            defaultValue={match?.starts_at.slice(0, 16)}
+            required
+          />
+        </Field>
+        <Field label="نام سالن">
+          <input
+            aria-label="نام سالن"
+            name="location"
+            defaultValue={match?.location}
+            required
+            maxLength={150}
+          />
+        </Field>
+        <div className="form-grid">
+          <Field label="ظرفیت بازیکنان">
+            <input
+              aria-label="ظرفیت بازیکنان"
+              type="number"
+              name="max"
+              min={2}
+              max={30}
+              defaultValue={match?.max_players ?? 12}
+              required
+            />
+          </Field>
+          <Field label="هزینه هر نفر (تومان)">
+            <input
+              aria-label="هزینه هر نفر"
+              type="number"
+              name="cost"
+              min={0}
+              defaultValue={match?.cost ?? 100000}
+              required
+            />
+          </Field>
+        </div>
+        <ActionError error={action.error} />
+        <SaveButton pending={action.isPending} label={match ? "ذخیره بازی" : "ایجاد بازی"} />
+      </form>
+    </Modal>
+  );
+}
+export function RsvpButtons({ match }: { match: Match }) {
+  const { data } = useSuspenseQuery(teamOptions);
+  const action = useAction();
+  const response = match.attendance.find((a) => a.user_id === data.me.id)?.response;
+  const ended = new Date(match.starts_at) <= new Date();
+  return (
+    <div>
+      <div className="match-response">
+        <Button
+          variant={response === "in" ? "default" : "outline"}
+          disabled={ended || action.isPending}
+          onClick={() => action.mutate({ action: "rsvp", matchId: match.id, response: "in" })}
+        >
+          <Check />
+          {response === "in" ? "حاضر هستی" : "حاضر هستم"}
+        </Button>
+        <Button
+          variant="secondary"
+          disabled={ended || action.isPending}
+          onClick={() => action.mutate({ action: "rsvp", matchId: match.id, response: "out" })}
+        >
+          <X />
+          غایب هستم
+        </Button>
+      </div>
+      <ActionError error={action.error} />
+    </div>
+  );
+}
+function shareMatch(match: Match, members: Member[]) {
+  const r = roster(match);
+  const names = r.players
+    .map(
+      (p, i) => `${fa(i + 1)}. ${members.find((m) => m.id === p.user_id)?.full_name ?? "عضو تیم"}`,
+    )
+    .join("\n");
+  const waiting = r.waitlist
+    .map((p) => members.find((m) => m.id === p.user_id)?.full_name ?? "عضو تیم")
+    .join("، ");
+  const text = `⚽ Footballfans\n${match.title}\n📅 ${dateFa(match.starts_at, true)} · ${timeFa(match.starts_at)}\n📍 ${match.location}\n💰 ${money(match.cost)}\n\nبازیکنان حاضر:\n${names || "هنوز کسی ثبت‌نام نکرده"}\n${waiting ? `\nلیست انتظار: ${waiting}` : ""}\n${fa(r.remaining)} جای خالی`;
+  window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+}
+export function MatchesPage() {
+  const { data } = useSuspenseQuery(teamOptions);
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<Match>();
+  const [tab, setTab] = useState("upcoming");
+  const matches = data.matches
+    .filter((m) =>
+      tab === "upcoming" ? new Date(m.starts_at) > new Date() : new Date(m.starts_at) <= new Date(),
+    )
+    .sort((a, b) =>
+      tab === "upcoming"
+        ? a.starts_at.localeCompare(b.starts_at)
+        : b.starts_at.localeCompare(a.starts_at),
+    );
+  return (
+    <>
+      <Heading title="بازی‌های هفتگی" subtitle="قرار این هفته‌مان را از دست نده!">
+        {data.me.role === "admin" && (
+          <Button
+            onClick={() => {
+              setEditing(undefined);
+              setOpen(true);
+            }}
+          >
+            <Plus />
+            بازی تازه
+          </Button>
+        )}
+      </Heading>
+      <div className="filter-tabs">
+        <Button
+          variant="ghost"
+          className={tab === "upcoming" ? "active" : ""}
+          onClick={() => setTab("upcoming")}
+        >
+          بازی‌های پیش رو
+        </Button>
+        <Button
+          variant="ghost"
+          className={tab === "past" ? "active" : ""}
+          onClick={() => setTab("past")}
+        >
+          بازی‌های گذشته
+        </Button>
+      </div>
+      <div className="match-list">
+        {matches.map((match) => {
+          const r = roster(match);
+          return (
+            <article className="match-card" key={match.id}>
+              <div className="match-card-top">
+                <div className="date-square">
+                  <strong>
+                    {new Intl.DateTimeFormat("fa-IR", { day: "numeric" }).format(
+                      new Date(match.starts_at),
+                    )}
+                  </strong>
+                  <small>
+                    {new Intl.DateTimeFormat("fa-IR", { month: "long" }).format(
+                      new Date(match.starts_at),
+                    )}
+                  </small>
+                </div>
+                <div className="list-row-body">
+                  <h2>{match.title}</h2>
+                  <div className="match-meta">
+                    <span>
+                      <Clock3 />
+                      {timeFa(match.starts_at)}
+                    </span>
+                    <span>
+                      <MapPin />
+                      {match.location}
+                    </span>
+                    <span>
+                      <Wallet />
+                      {money(match.cost)}
+                    </span>
+                  </div>
+                </div>
+                {data.me.role === "admin" && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    title="ویرایش بازی"
+                    aria-label="ویرایش بازی"
+                    onClick={() => {
+                      setEditing(match);
+                      setOpen(true);
+                    }}
+                  >
+                    <Pencil />
+                  </Button>
+                )}
+              </div>
+              <div className="match-card-roster">
+                <div className="roster-title">
+                  <span>
+                    بازیکنان حاضر · {fa(r.players.length)} از {fa(match.max_players)} نفر
+                  </span>
+                  <span className="income">
+                    {r.remaining ? `${fa(r.remaining)} جای خالی` : "ظرفیت تکمیل"}
+                  </span>
+                </div>
+                <div className="roster-players">
+                  {r.players.map((p) => {
+                    const u = data.members.find((m) => m.id === p.user_id);
+                    return (
+                      <span className="player-pill" key={p.user_id}>
+                        <Avatar member={u} />
+                        {u?.full_name}
+                      </span>
+                    );
+                  })}
+                  {!r.players.length && (
+                    <span className="text-muted-foreground text-xs">اولین نفرِ این بازی باش!</span>
+                  )}
+                </div>
+                {r.waitlist.length > 0 && (
+                  <div className="section-space">
+                    <div className="roster-title">لیست انتظار · {fa(r.waitlist.length)} نفر</div>
+                    <div className="roster-players">
+                      {r.waitlist.map((p) => (
+                        <span className="player-pill" key={p.user_id}>
+                          {data.members.find((m) => m.id === p.user_id)?.full_name}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div className="match-card-actions">
+                <RsvpButtons match={match} />
+                <Button variant="ghost" onClick={() => shareMatch(match, data.members)}>
+                  <Share2 />
+                  ارسال لیست در واتساپ
+                </Button>
+              </div>
+            </article>
+          );
+        })}
+        {!matches.length && (
+          <div className="panel">
+            <Empty
+              text={
+                tab === "upcoming"
+                  ? "هنوز بازی جدیدی برنامه‌ریزی نشده است."
+                  : "هنوز بازی‌ای برگزار نشده است."
+              }
+              icon={<CalendarDays />}
+            />
+          </div>
+        )}
+      </div>
+      <MatchForm open={open} match={editing} onClose={() => setOpen(false)} />
+    </>
+  );
+}
+export function Dashboard() {
+  const { data } = useSuspenseQuery(teamOptions);
+  const [open, setOpen] = useState(false);
+  const next = data.matches
+    .filter((m) => new Date(m.starts_at) > new Date())
+    .sort((a, b) => a.starts_at.localeCompare(b.starts_at))[0];
+  const r = next ? roster(next) : null;
+  const stats = [...data.summary.stats].sort((a, b) => b.games - a.games);
+  const my = data.summary.stats.find((s) => s.id === data.me.id);
+  const announcements = data.posts.filter((p) => p.kind === "announcement").slice(0, 2);
+  const tasks = data.tasks.filter((t) => !t.completed).slice(0, 3);
+  return (
+    <>
+      <Heading
+        title={`سلام ${data.me.full_name.split(" ")[0]}، خوش اومدی!`}
+        subtitle="یک هفته تازه، یک بازی خوب، کنار هم‌تیمی‌ها."
+      >
+        <span className="tag">
+          <span className="live-dot" />
+          تیم ما، همیشه آماده
+        </span>
+      </Heading>
+      <section className="match-banner">
+        <img src={court.url} alt="زمین فوتسال و توپ آماده بازی" />
+        <div className="banner-content">
+          <div className="eyebrow">
+            <CalendarDays />
+            {next ? "قرار بعدی تیم" : "وقت یک بازی تازه است"}
+          </div>
+          <h2>{next ? next.title : "بازی بعدی، شروع یک رفاقت"}</h2>
+          {next ? (
+            <>
+              <div className="banner-details">
+                <span>
+                  <CalendarDays />
+                  {dateFa(next.starts_at, true)}
+                </span>
+                <span>
+                  <Clock3 />
+                  {timeFa(next.starts_at)}
+                </span>
+                <span>
+                  <MapPin />
+                  {next.location}
+                </span>
+              </div>
+              <div className="banner-bottom">
+                <RsvpButtons match={next} />
+                <div className="avatar-stack">
+                  {r?.players.slice(0, 4).map((p) => (
+                    <Avatar key={p.user_id} member={data.members.find((m) => m.id === p.user_id)} />
+                  ))}
+                </div>
+                <span className="banner-chip">{fa(r?.players.length ?? 0)} هم‌تیمی آماده‌اند</span>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="banner-empty">زمین منتظر ماست. قرار بعدی تیم را با هم می‌سازیم.</p>
+              <div className="banner-bottom">
+                {data.me.role === "admin" ? (
+                  <Button onClick={() => setOpen(true)}>
+                    <Plus />
+                    برنامه‌ریزی بازی
+                  </Button>
+                ) : (
+                  <Button asChild>
+                    <Link to="/matches">
+                      بازی‌های تیم
+                      <ArrowLeft />
+                    </Link>
+                  </Button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </section>
+      <div className="overview-grid">
+        <div className="stat-card">
+          <div>
+            <p className="stat-label">اعضای تیم</p>
+            <div className="stat-value">
+              {fa(data.members.filter((m) => m.status === "approved").length)}
+              <small>نفر</small>
+            </div>
+            <div className="stat-sub">هم‌تیمی‌های تاییدشده</div>
+          </div>
+          <div className="stat-icon">
+            <Users />
+          </div>
+        </div>
+        <div className="stat-card">
+          <div>
+            <p className="stat-label">حاضری شما</p>
+            <div className="stat-value">
+              {fa(my?.games ?? 0)}
+              <small>بازی</small>
+            </div>
+            <div className="stat-sub">از {fa(data.summary.past_matches)} بازی برگزارشده</div>
+          </div>
+          <div className="stat-icon">
+            <Trophy />
+          </div>
+        </div>
+        <div className="stat-card">
+          <div>
+            <p className="stat-label">موجودی صندوق</p>
+            <div className="stat-value">
+              {fa(data.summary.balance)}
+              <small>تومان</small>
+            </div>
+            <div className="stat-sub">شفاف، برای همه تیم</div>
+          </div>
+          <div className="stat-icon">
+            <Wallet />
+          </div>
+        </div>
+        <div className="stat-card">
+          <div>
+            <p className="stat-label">کارهای شما</p>
+            <div className="stat-value">
+              {fa(data.tasks.filter((t) => t.user_id === data.me.id && !t.completed).length)}
+              <small>کار</small>
+            </div>
+            <div className="stat-sub">مسئولیت‌های پیش رو</div>
+          </div>
+          <div className="stat-icon">
+            <ClipboardList />
+          </div>
+        </div>
+      </div>
+      <div className="dashboard-columns">
+        <div>
+          <Section title="خبرهای رختکن" to="/wall">
+            {announcements.length ? (
+              announcements.map((p) => (
+                <article className="announcement" key={p.id}>
+                  <h3>اطلاعیه تیم</h3>
+                  <p>{p.body}</p>
+                  <small>
+                    {dateFa(p.created_at)} ·{" "}
+                    {data.members.find((m) => m.id === p.user_id)?.full_name}
+                  </small>
+                </article>
+              ))
+            ) : (
+              <div className="panel">
+                <Empty text="خبر تازه‌ای نیست؛ همه‌چیز برای بازی آماده است." />
+              </div>
+            )}
+          </Section>
+          <div className="section-space">
+            <Section title="تقسیم کارهای تیم" to="/tasks">
+              <div className="panel">
+                {tasks.length ? (
+                  tasks.map((t) => (
+                    <div className="list-row" key={t.id}>
+                      <span className="task-check" />
+                      <div className="list-row-body">
+                        <strong>{t.title}</strong>
+                        <small>
+                          {data.members.find((m) => m.id === t.user_id)?.full_name} ·{" "}
+                          {dateFa(t.due_date)}
+                        </small>
+                      </div>
+                      <span className="tag muted">در انتظار انجام</span>
+                    </div>
+                  ))
+                ) : (
+                  <Empty text="هنوز مسئولیتی تعیین نشده است." icon={<ClipboardList />} />
+                )}
+              </div>
+            </Section>
+          </div>
+        </div>
+        <div>
+          <Section title="هم‌تیمی‌های همیشه حاضر" to="/leaderboard">
+            <div className="panel">
+              {stats.length ? (
+                stats.slice(0, 4).map((s, i) => (
+                  <div className="list-row" key={s.id}>
+                    <span className={`row-rank${i < 3 ? " top" : ""}`}>
+                      {i === 0 ? <Trophy size={18} /> : fa(i + 1)}
+                    </span>
+                    <Avatar member={data.members.find((m) => m.id === s.id)} />
+                    <div className="list-row-body">
+                      <strong>{data.members.find((m) => m.id === s.id)?.full_name}</strong>
+                      <small>{data.members.find((m) => m.id === s.id)?.position}</small>
+                    </div>
+                    <div className="row-value">
+                      {fa(s.games)}
+                      <small>بازی</small>
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <Empty text="اولین بازی، شروع جدول حاضری است." icon={<Trophy />} />
+              )}
+            </div>
+          </Section>
+          <div className="section-space">
+            <Section title="آخرین گردش صندوق" to="/budget">
+              <div className="panel">
+                {data.transactions.slice(0, 3).map((t) => (
+                  <div className="list-row" key={t.id}>
+                    <div className="stat-icon">
+                      <Wallet />
+                    </div>
+                    <div className="list-row-body">
+                      <strong>{t.description}</strong>
+                      <small>{dateFa(t.occurred_at)}</small>
+                    </div>
+                    <div className={`row-value ${t.kind === "income" ? "income" : "expense"}`}>
+                      {t.kind === "income" ? "+" : "−"}
+                      {fa(t.amount)}
+                      <small>تومان</small>
+                    </div>
+                  </div>
+                ))}
+                {!data.transactions.length && (
+                  <Empty text="اولین پرداخت تیم اینجا ثبت می‌شود." icon={<Wallet />} />
+                )}
+              </div>
+            </Section>
+          </div>
+        </div>
+      </div>
+      <MatchForm open={open} onClose={() => setOpen(false)} />
+    </>
+  );
+}
+export function LeaderboardPage() {
+  const { data } = useSuspenseQuery(teamOptions);
+  const ranked = [...data.summary.stats].sort((a, b) => b.games - a.games);
+  return (
+    <>
+      <Heading title="جدول بیشترین حاضری" subtitle="رفاقت یعنی همیشه پای تیم بودن." />
+      <div className="leaderboard-top">
+        {ranked.slice(0, 3).map((s, i) => (
+          <div className="podium" key={s.id}>
+            <Trophy className="medal" />
+            <div>
+              <Avatar large member={data.members.find((m) => m.id === s.id)} />
+            </div>
+            <strong>{data.members.find((m) => m.id === s.id)?.full_name}</strong>
+            <small>رتبه {fa(i + 1)}</small>
+            <p>
+              {fa(s.games)} <small>بازی</small>
+            </p>
+          </div>
+        ))}
+      </div>
+      <div className="panel">
+        {ranked.map((s, i) => (
+          <div className="list-row" key={s.id}>
+            <span className={`row-rank${i < 3 ? " top" : ""}`}>{fa(i + 1)}</span>
+            <Avatar member={data.members.find((m) => m.id === s.id)} />
+            <div className="list-row-body">
+              <strong>{data.members.find((m) => m.id === s.id)?.full_name}</strong>
+              <small>{data.members.find((m) => m.id === s.id)?.position}</small>
+            </div>
+            <span className="tag">
+              {fa(
+                data.summary.past_matches
+                  ? Math.round((s.games / data.summary.past_matches) * 100)
+                  : 0,
+              )}
+              ٪ حاضری
+            </span>
+            <span className="row-value">{fa(s.games)} بازی</span>
+          </div>
+        ))}
+        {!ranked.length && <Empty text="بعد از اولین بازی، جدول حاضری شکل می‌گیرد." />}
+      </div>
+    </>
+  );
+}
