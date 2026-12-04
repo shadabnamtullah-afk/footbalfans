@@ -130,7 +130,7 @@ export function TeamLayout() {
         </main>
       </div>
       <nav className="mobile-nav" aria-label="منوی اصلی">
-        {[navItems[0], navItems[1], navItems[3], navItems[5], data.me.role === "admin" ? navItems[7] : navItems[6]].map((i) => (
+        {[navItems[0], navItems[1], navItems[3], navItems[5], data.me.role === "admin" ? { to: "/admin", label: "مدیریت", icon: ShieldCheck } : navItems[6]].map((i) => (
           <Link key={i.to} to={i.to} className={path === i.to ? "active" : ""}>
             <i.icon />
             {i.to === "/matches"
