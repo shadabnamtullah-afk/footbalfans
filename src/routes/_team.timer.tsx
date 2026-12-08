@@ -239,9 +239,9 @@ function TimerPage() {
     if (uniqueTeams.length < 2) return;
 
     setActiveTeams(uniqueTeams);
-    setTeamA(uniqueTeams[0]);
-    setTeamB(uniqueTeams[1]);
-    setLongerOnPitch(uniqueTeams[0]);
+    setTeamA(uniqueTeams[0]!);
+    setTeamB(uniqueTeams[1]!);
+    setLongerOnPitch(uniqueTeams[0]!);
     setSecondsLeft(minutes * 60);
     setIsRunning(false);
     setSharedSuccess(false);
@@ -281,31 +281,31 @@ function TimerPage() {
     if (activeTeams.length === 3) {
       if (winner === teamA) {
         const nextTeam = getNextWaitingTeam(teamA, teamB);
-        setTeamB(nextTeam);
+        setTeamB(nextTeam!);
         setLongerOnPitch(teamA);
       } else if (winner === teamB) {
         const nextTeam = getNextWaitingTeam(teamB, teamA);
-        setTeamA(nextTeam);
+        setTeamA(nextTeam!);
         setLongerOnPitch(teamB);
       } else {
         const staying = longerOnPitch === teamA ? teamB : teamA;
         const leaving = longerOnPitch === teamA ? teamA : teamB;
         const nextTeam = getNextWaitingTeam(staying, leaving);
         if (leaving === teamA) {
-          setTeamA(nextTeam);
+          setTeamA(nextTeam!);
         } else {
-          setTeamB(nextTeam);
+          setTeamB(nextTeam!);
         }
         setLongerOnPitch(staying);
       }
     } else if (activeTeams.length === 4) {
       if (winner === teamA) {
         const nextTeam = getNextWaitingTeam(teamA, teamB);
-        setTeamB(nextTeam);
+        setTeamB(nextTeam!);
         setLongerOnPitch(teamA);
       } else if (winner === teamB) {
         const nextTeam = getNextWaitingTeam(teamB, teamA);
-        setTeamA(nextTeam);
+        setTeamA(nextTeam!);
         setLongerOnPitch(teamB);
       }
     }
@@ -326,7 +326,7 @@ function TimerPage() {
 
     const waitingTeams = activeTeams.filter((t) => t !== teamA && t !== teamB);
     setTeamA(stayingTeam);
-    setTeamB(waitingTeams[0]);
+    setTeamB(waitingTeams[0]!);
     setLongerOnPitch(stayingTeam);
 
     setCoinModalOpen(false);
