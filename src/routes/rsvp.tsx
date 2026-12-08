@@ -1,29 +1,28 @@
 import { useState, useEffect } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Check, X, CalendarDays, Clock3, MapPin, Users, Share2 } from "lucide-react";
+import { Check, X, CalendarDays, Clock3, MapPin, Users, Share2, Lock, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { getPublicRsvpData, submitPublicRsvp } from "@/lib/team/functions";
+import { getPublicRsvpData, teamAction } from "@/lib/team/functions";
 import { dateFa, timeFa, fa } from "@/lib/team/rules";
 
 export const Route = createFileRoute("/rsvp")({
   component: PublicRsvpPage,
 });
 
-const SAVED_PLAYER_KEY = "footballfans_rsvp_user_id";
-
 function PublicRsvpPage() {
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [members, setMembers] = useState<any[]>([]);
+  const [me, setMe] = useState<{ id: string; full_name: string } | null>(null);
+  const [pending, setPending] = useState(false);
   const [match, setMatch] = useState<any | null>(null);
-  const [selectedUserId, setSelectedUserId] = useState<string>("");
   const [justVoted, setJustVoted] = useState<"in" | "out" | null>(null);
 
   const loadData = async () => {
     try {
       const res = await getPublicRsvpData();
-      setMembers(res.members || []);
-      setMatch(res.nextMatch || null);
+      setMe(res.me ?? null);
+      setPending(Boolean(res.pending));
+      setMatch(res.match ?? null);
     } catch (e) {
       console.error(e);
     } finally {
@@ -32,28 +31,16 @@ function PublicRsvpPage() {
   };
 
   useEffect(() => {
-    const savedId = localStorage.getItem(SAVED_PLAYER_KEY);
-    if (savedId) setSelectedUserId(savedId);
     loadData();
   }, []);
 
-  const handleSelectMember = (uid: string) => {
-    setSelectedUserId(uid);
-    setJustVoted(null);
-    if (uid) {
-      localStorage.setItem(SAVED_PLAYER_KEY, uid);
-    } else {
-      localStorage.removeItem(SAVED_PLAYER_KEY);
-    }
-  };
-
   const handleVote = async (response: "in" | "out") => {
-    if (!selectedUserId || !match || submitting) return;
+    if (!me || !match || submitting) return;
     setSubmitting(true);
     try {
-      await submitPublicRsvp({
+      await teamAction({
         data: {
-          userId: selectedUserId,
+          action: "rsvp",
           matchId: match.id,
           response,
         },
@@ -70,7 +57,7 @@ function PublicRsvpPage() {
   const shareOnWhatsApp = () => {
     if (!match) return;
     const url = window.location.href;
-    const text = `⚽ *رای‌گیری بازی هفتگی فوتسال*\n📅 ${dateFa(match.starts_at, true)}\n⏰ ساعت ${timeFa(match.starts_at)}\n📍 ${match.location}\n\nبدون نیاز به رمز، با یک کلیک حاضری خود را ثبت کنید 👇\n${url}`;
+    const text = `⚽ *رای‌گیری بازی هفتگی فوتسال*\n📅 ${dateFa(match.starts_at, true)}\n⏰ ساعت ${timeFa(match.starts_at)}\n📍 ${match.location}\n\nبا حساب خودتان وارد شوید و حاضری را ثبت کنید 👇\n${url}`;
     window.open(`https://wa.me{encodeURIComponent(text)}`, "_blank");
   };
 
@@ -94,10 +81,10 @@ function PublicRsvpPage() {
     );
   }
 
-  const attendanceList: { user_id: string; response: string }[] = match.attendance || [];
+  const attendanceList: { user_id: string; response: string; name?: string }[] = match.attendance || [];
   const inPlayers = attendanceList.filter((a) => a.response === "in");
   const outPlayers = attendanceList.filter((a) => a.response === "out");
-  const myCurrentVote = attendanceList.find((a) => a.user_id === selectedUserId)?.response;
+  const myCurrentVote = me ? attendanceList.find((a) => a.user_id === me.id)?.response : undefined;
 
   return (
     <div className="min-h-screen bg-background py-6 px-4">
@@ -106,7 +93,7 @@ function PublicRsvpPage() {
         <div className="bg-card border rounded-2xl p-5 shadow-sm space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold bg-primary/10 text-primary px-3 py-1 rounded-full">
-              رای‌گیری سریع واتساپ
+              رای‌گیری بازی هفتگی
             </span>
             <Button variant="ghost" size="sm" onClick={shareOnWhatsApp} className="gap-1.5 text-xs">
               <Share2 className="w-4 h-4" />
@@ -132,58 +119,82 @@ function PublicRsvpPage() {
           </div>
         </div>
 
-        {/* انتخاب نام بازیکن */}
+        {/* بخش احراز هویت و رای‌دهی */}
         <div className="bg-card border rounded-2xl p-4 shadow-sm space-y-3">
-          <label className="text-sm font-bold block">نام خود را انتخاب کنید:</label>
-          <select
-            value={selectedUserId}
-            onChange={(e) => handleSelectMember(e.target.value)}
-            className="w-full h-12 px-3 rounded-xl border bg-background font-bold text-sm"
-          >
-            <option value="">-- انتخاب بازیکن --</option>
-            {members.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.full_name} {m.jersey_number ? `(#${fa(m.jersey_number)})` : ""}
-              </option>
-            ))}
-          </select>
-
-          {/* دکمه‌های می‌آیم / نمی‌آیم */}
-          <div className="grid grid-cols-2 gap-3 pt-1">
-            <Button
-              size="lg"
-              disabled={!selectedUserId || submitting}
-              onClick={() => handleVote("in")}
-              className={`h-14 text-base font-extrabold gap-2 ${
-                myCurrentVote === "in"
-                  ? "bg-emerald-600 hover:bg-emerald-700 text-white ring-2 ring-emerald-400"
-                  : "bg-emerald-600/90 hover:bg-emerald-600 text-white"
-              }`}
-            >
-              <Check className="w-5 h-5" />
-              می‌آیم
-            </Button>
-
-            <Button
-              size="lg"
-              variant="destructive"
-              disabled={!selectedUserId || submitting}
-              onClick={() => handleVote("out")}
-              className={`h-14 text-base font-extrabold gap-2 ${
-                myCurrentVote === "out" ? "ring-2 ring-red-400" : ""
-              }`}
-            >
-              <X className="w-5 h-5" />
-              نمی‌آیم
-            </Button>
-          </div>
-
-          {justVoted && (
-            <div className="text-center text-xs font-bold text-emerald-600 bg-emerald-500/10 py-2 rounded-lg">
-              {justVoted === "in"
-                ? "✅ حضور شما برای این بازی ثبت شد!"
-                : "❌ عدم حضور شما ثبت شد."}
+          {!me ? (
+            <div className="space-y-3 text-center py-2">
+              <div className="mx-auto w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center text-primary">
+                <Lock className="w-5 h-5" />
+              </div>
+              {pending ? (
+                <>
+                  <h2 className="font-bold text-sm">حساب شما در انتظار تایید ادمین است</h2>
+                  <p className="text-xs text-muted-foreground">
+                    پس از تایید عضویت توسط مدیر تیم، می‌توانید در رای‌گیری شرکت کنید.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <h2 className="font-bold text-sm">برای ثبت رای وارد حساب خود شوید</h2>
+                  <p className="text-xs text-muted-foreground">
+                    جهت جلوگیری از ثبت رای به جای دیگران، با شماره واتساپ و رمز ۴ رقمی خود وارد شوید.
+                  </p>
+                  <Button
+                    className="w-full font-bold gap-2"
+                    onClick={() => {
+                      window.location.href = "/auth?redirect=/rsvp";
+                    }}
+                  >
+                    <Phone className="w-4 h-4" />
+                    ورود با شماره واتساپ و رمز ۴ رقمی
+                  </Button>
+                </>
+              )}
             </div>
+          ) : (
+            <>
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-muted-foreground">بازیکن:</span>
+                <span className="font-extrabold text-primary">{me.full_name}</span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <Button
+                  size="lg"
+                  disabled={submitting}
+                  onClick={() => handleVote("in")}
+                  className={`h-14 text-base font-extrabold gap-2 ${
+                    myCurrentVote === "in"
+                      ? "bg-emerald-600 hover:bg-emerald-700 text-white ring-2 ring-emerald-400"
+                      : "bg-emerald-600/90 hover:bg-emerald-600 text-white"
+                  }`}
+                >
+                  <Check className="w-5 h-5" />
+                  می‌آیم
+                </Button>
+
+                <Button
+                  size="lg"
+                  variant="destructive"
+                  disabled={submitting}
+                  onClick={() => handleVote("out")}
+                  className={`h-14 text-base font-extrabold gap-2 ${
+                    myCurrentVote === "out" ? "ring-2 ring-red-400" : ""
+                  }`}
+                >
+                  <X className="w-5 h-5" />
+                  نمی‌آیم
+                </Button>
+              </div>
+
+              {justVoted && (
+                <div className="text-center text-xs font-bold text-emerald-600 bg-emerald-500/10 py-2 rounded-lg">
+                  {justVoted === "in"
+                    ? "✅ حضور شما برای این بازی ثبت شد!"
+                    : "❌ عدم حضور شما ثبت شد."}
+                </div>
+              )}
+            </>
           )}
         </div>
 
@@ -207,17 +218,14 @@ function PublicRsvpPage() {
             </p>
           ) : (
             <div className="flex flex-wrap gap-1.5">
-              {inPlayers.map((p, idx) => {
-                const member = members.find((m) => m.id === p.user_id);
-                return (
-                  <span
-                    key={p.user_id}
-                    className="text-xs bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 px-2.5 py-1 rounded-full font-medium"
-                  >
-                    {fa(idx + 1)}. {member?.full_name || "عضو تیم"}
-                  </span>
-                );
-              })}
+              {inPlayers.map((p, idx) => (
+                <span
+                  key={p.user_id}
+                  className="text-xs bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 px-2.5 py-1 rounded-full font-medium"
+                >
+                  {fa(idx + 1)}. {p.name || "عضو تیم"}
+                </span>
+              ))}
             </div>
           )}
         </div>
