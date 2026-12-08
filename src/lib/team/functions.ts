@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authSchema, pinSchema, type Member } from "./rules";
+import { applyOp, emptyTimer, timerOpSchema, type TimerState } from "./timer";
 const id = z.string().uuid();
 export const getCurrentMember = createServerFn({ method: "GET" }).handler(async () => {
   const { currentMember } = await import("./session.server");
@@ -66,10 +67,11 @@ export const getTeamState = createServerFn({ method: "GET" }).handler(async () =
       .limit(100),
     supabaseAdmin.from("messages").select("*").order("created_at", { ascending: false }).limit(100),
     supabaseAdmin.rpc("team_summary"),
+    supabaseAdmin.from("team_tasks").select("*").order("created_at", { ascending: false }).limit(300),
   ]);
   for (const r of results)
     if (r.error) throw new Error("اطلاعات تیم دریافت نشد. دوباره امتحان کن.");
-  const [members, matches, transactions, tasks, posts, messages, summary] = results;
+  const [members, matches, transactions, tasks, posts, messages, summary, teamTasks] = results;
   const memberRows: Member[] = (members?.data ?? []).map((u) => ({
     ...u,
     role: u.user_roles?.role ?? "member",
@@ -113,6 +115,7 @@ export const getTeamState = createServerFn({ method: "GET" }).handler(async () =
     matches: matches?.data ?? [],
     transactions: transactions?.data ?? [],
     tasks: tasks?.data ?? [],
+    teamTasks: teamTasks?.data ?? [],
     posts: postRows,
     messages: (messages?.data ?? []).reverse(),
     summary: z
@@ -154,6 +157,15 @@ const actionSchema = z.discriminatedUnion("action", [
     due_date: z.iso.date(),
   }),
   z.object({ action: z.literal("complete"), id: id }),
+  z.object({
+    action: z.literal("teamTask"),
+    title: z.string().trim().min(1).max(200),
+    assignee_ids: z.array(id).min(1).max(30),
+    match_id: id.nullable(),
+  }),
+  z.object({ action: z.literal("teamTaskStatus"), id: id, status: z.enum(["pending", "done"]) }),
+  z.object({ action: z.literal("teamTaskDelete"), id: id }),
+  z.object({ action: z.literal("timerController"), id: id, allow: z.boolean() }),
   z.object({
     action: z.literal("post"),
     kind: z.enum(["announcement", "photo"]),
@@ -254,6 +266,36 @@ export const teamAction = createServerFn({ method: "POST" })
           .update({ completed: true })
           .eq("id", data.id)
           .eq("user_id", me.id);
+        break;
+      case "teamTask": {
+        admin();
+        const ids = [...new Set(data.assignee_ids)];
+        const ok = await supabaseAdmin.from("users").select("id").in("id", ids).eq("status", "approved");
+        if ((ok.data?.length ?? 0) !== ids.length) throw new Error("عضو تاییدشده را انتخاب کن.");
+        result = await supabaseAdmin.from("team_tasks").insert({
+          title: data.title,
+          assignee_ids: ids,
+          match_id: data.match_id,
+          created_by: me.id,
+        });
+        break;
+      }
+      case "teamTaskStatus": {
+        const row = await supabaseAdmin.from("team_tasks").select("assignee_ids").eq("id", data.id).single();
+        if (me.role !== "admin" && !row.data?.assignee_ids.includes(me.id))
+          throw new Error("این کار به تو سپرده نشده است.");
+        result = await supabaseAdmin.from("team_tasks").update({ status: data.status }).eq("id", data.id);
+        break;
+      }
+      case "teamTaskDelete":
+        admin();
+        result = await supabaseAdmin.from("team_tasks").delete().eq("id", data.id);
+        break;
+      case "timerController":
+        admin();
+        result = data.allow
+          ? await supabaseAdmin.from("timer_controllers").upsert({ user_id: data.id })
+          : await supabaseAdmin.from("timer_controllers").delete().eq("user_id", data.id);
         break;
       case "post":
         if (data.kind === "announcement") admin();
@@ -373,45 +415,103 @@ export const getAvatarUrl = createServerFn({ method: "POST" })
     return result?.signedUrl ?? null;
   });
 export const getPublicRsvpData = createServerFn({ method: "GET" }).handler(async () => {
-  const { supabaseAdmin } = await import("./session.server");
-  const now = new Date().toISOString();
-
-  const [membersRes, matchesRes] = await Promise.all([
-    supabaseAdmin
-      .from("users")
-      .select("id, full_name, avatar_url, position, jersey_number")
-      .eq("status", "approved")
-      .order("full_name", { ascending: true }),
-    supabaseAdmin
-      .from("matches")
-      .select("*, attendance(user_id, response)")
-      .gte("starts_at", now)
-      .order("starts_at", { ascending: true })
-      .limit(1),
-  ]);
-
+  const { supabaseAdmin, currentMember } = await import("./session.server");
+  const now = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+  const me = await currentMember();
+  const { data: matches } = await supabaseAdmin
+    .from("matches")
+    .select("id,title,starts_at,location,max_players,attendance(user_id,response,created_at)")
+    .gte("starts_at", now)
+    .order("starts_at", { ascending: true })
+    .limit(1);
+  const match = matches?.[0] ?? null;
+  const ids = match?.attendance.map((a) => a.user_id) ?? [];
+  const { data: names } = ids.length
+    ? await supabaseAdmin.from("users").select("id,full_name").in("id", ids)
+    : { data: [] as { id: string; full_name: string }[] };
   return {
-    members: membersRes.data ?? [],
-    nextMatch: matchesRes.data?.[0] ?? null,
+    me: me && me.status === "approved" ? { id: me.id, full_name: me.full_name } : null,
+    pending: !!me && me.status !== "approved",
+    match: match
+      ? {
+          id: match.id,
+          title: match.title,
+          starts_at: match.starts_at,
+          location: match.location,
+          max_players: match.max_players,
+          attendance: match.attendance
+            .sort((a, b) => a.created_at.localeCompare(b.created_at))
+            .map((a) => ({
+              user_id: a.user_id,
+              response: a.response,
+              name: names?.find((n) => n.id === a.user_id)?.full_name ?? "",
+            })),
+        }
+      : null,
   };
 });
-
-export const submitPublicRsvp = createServerFn({ method: "POST" })
+export const getTimers = createServerFn({ method: "GET" }).handler(async () => {
+  const { requireMember, supabaseAdmin } = await import("./session.server");
+  const me = await requireMember();
+  const [timers, ctrl] = await Promise.all([
+    supabaseAdmin.from("match_timers").select("id,name,state,version,created_at").order("created_at").limit(10),
+    supabaseAdmin.from("timer_controllers").select("user_id").limit(300),
+  ]);
+  if (timers.error || ctrl.error) throw new Error("تایمرها دریافت نشد.");
+  const controllers = (ctrl.data ?? []).map((c) => c.user_id);
+  return {
+    serverNow: Date.now(),
+    canControl: me.role === "admin" || controllers.includes(me.id),
+    controllers,
+    timers: (timers.data ?? []).map((t) => ({ ...t, state: t.state as unknown as TimerState })),
+  };
+});
+export const timerCommand = createServerFn({ method: "POST" })
   .inputValidator(
-    z.object({
-      userId: id,
-      matchId: id,
-      response: z.enum(["in", "out"]),
-    })
+    z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("create"), name: z.string().trim().min(1).max(40) }),
+      z.object({ kind: z.literal("delete"), id: id }),
+      z.object({ kind: z.literal("op"), id: id, op: timerOpSchema }),
+    ]),
   )
   .handler(async ({ data }) => {
-    const { supabaseAdmin } = await import("./session.server");
-    const { error } = await supabaseAdmin.rpc("team_rsvp", {
-      p_user: data.userId,
-      p_match: data.matchId,
-      p_response: data.response,
-    });
-    if (error) throw new Error("خطا در ثبت رای، دوباره امتحان کنید.");
-    return { success: true };
+    const { requireMember, supabaseAdmin } = await import("./session.server");
+    const me = await requireMember();
+    if (me.role !== "admin") {
+      const { data: c } = await supabaseAdmin.from("timer_controllers").select("user_id").eq("user_id", me.id).maybeSingle();
+      if (!c) throw new Error("فقط مدیر یا کنترل‌کننده تایمر می‌تواند این کار را انجام دهد.");
+    }
+    if (data.kind === "create") {
+      const { error } = await supabaseAdmin
+        .from("match_timers")
+        .insert({ name: data.name, state: emptyTimer() as never, created_by: me.id });
+      if (error) throw new Error("تایمر ساخته نشد.");
+      return true;
+    }
+    if (data.kind === "delete") {
+      await supabaseAdmin.from("match_timers").delete().eq("id", data.id);
+      return true;
+    }
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const { data: row } = await supabaseAdmin.from("match_timers").select("state,version").eq("id", data.id).single();
+      if (!row) throw new Error("تایمر پیدا نشد.");
+      if (data.op.op === "goal") {
+        const { data: u } = await supabaseAdmin.from("users").select("status").eq("id", data.op.goal.userId).single();
+        if (u?.status !== "approved") throw new Error("عضو تاییدشده را انتخاب کن.");
+      }
+      let next: TimerState;
+      try {
+        next = applyOp({ ...emptyTimer(), ...(row.state as object) } as TimerState, data.op, Date.now());
+      } catch {
+        throw new Error("این کار با وضعیت فعلی بازی ممکن نیست.");
+      }
+      const { data: saved } = await supabaseAdmin
+        .from("match_timers")
+        .update({ state: next as never, version: row.version + 1, updated_at: new Date().toISOString() })
+        .eq("id", data.id)
+        .eq("version", row.version)
+        .select("id");
+      if (saved?.length) return true;
+    }
+    throw new Error("هم‌زمان تغییر کرد؛ دوباره امتحان کن.");
   });
-

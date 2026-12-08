@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { teamOptions } from "@/lib/team/queries";
-import { roster, fa, money, dateFa, timeFa, type Match, type Member } from "@/lib/team/rules";
+import { roster, fa, money, dateFa, timeFa, dayNum, monthName, berlinLocalToIso, isoToBerlinLocal, type Match, type Member } from "@/lib/team/rules";
 import court from "@/assets/futsal-court.jpg.asset.json";
 import {
   Heading,
@@ -54,7 +54,7 @@ export function MatchForm({
               action: "match",
               ...(match ? { id: match.id } : {}),
               title: String(f.get("title")),
-              starts_at: new Date(String(f.get("date"))).toISOString(),
+              starts_at: berlinLocalToIso(String(f.get("date"))),
               location: String(f.get("location")),
               max_players: Number(f.get("max")),
               cost: Number(f.get("cost")),
@@ -78,7 +78,7 @@ export function MatchForm({
             type="datetime-local"
             name="date"
             dir="ltr"
-            defaultValue={match?.starts_at.slice(0, 16)}
+            defaultValue={match ? isoToBerlinLocal(match.starts_at) : undefined}
             required
           />
         </Field>
@@ -234,14 +234,10 @@ export function MatchesPage() {
               <div className="match-card-top">
                 <div className="date-square">
                   <strong>
-                    {new Intl.DateTimeFormat("fa-IR", { day: "numeric" }).format(
-                      new Date(match.starts_at),
-                    )}
+                    {dayNum(match.starts_at)}
                   </strong>
                   <small>
-                    {new Intl.DateTimeFormat("fa-IR", { month: "long" }).format(
-                      new Date(match.starts_at),
-                    )}
+                    {monthName(match.starts_at)}
                   </small>
                 </div>
                 <div className="list-row-body">

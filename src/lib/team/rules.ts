@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { getLang } from "./i18n";
 export const TEAM_NAME = "Footballfans";
 export const digits = (value: string) =>
   value
@@ -68,20 +69,63 @@ export const canEditBudget = (member: Pick<Member, "status" | "role">) =>
   canAccess(member) && member.role === "admin";
 export const canCompleteTask = (member: Pick<Member, "id" | "status">, ownerId: string) =>
   canAccess(member) && member.id === ownerId;
-export const fa = (n: number) => new Intl.NumberFormat("fa-IR").format(n);
+export const TIME_ZONE = "Europe/Berlin";
+const locale = () => (getLang() === "de" ? "de-DE" : "fa-IR-u-ca-gregory");
+export const fa = (n: number) => new Intl.NumberFormat(locale()).format(n);
 export const money = (n: number) => `${fa(n)} €`;
 export const dateFa = (d: string, full = false) =>
-  new Intl.DateTimeFormat("fa-IR", {
+  new Intl.DateTimeFormat(locale(), {
     day: "numeric",
     month: "long",
     ...(full ? { weekday: "long" as const } : {}),
-    timeZone: "Asia/Tehran",
+    calendar: "gregory",
+    timeZone: TIME_ZONE,
   }).format(new Date(d));
 export const timeFa = (d: string) =>
-  new Intl.DateTimeFormat("fa-IR", {
+  new Intl.DateTimeFormat(locale(), {
     hour: "2-digit",
     minute: "2-digit",
-    timeZone: "Asia/Tehran",
+    hourCycle: "h23",
+    timeZone: TIME_ZONE,
   }).format(new Date(d));
 export const balanceOf = (rows: { kind: string; amount: number }[]) =>
   rows.reduce((total, t) => total + (t.kind === "income" ? t.amount : -t.amount), 0);
+const berlinParts = (ms: number) => {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: TIME_ZONE,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(new Date(ms))
+      .map((x) => [x.type, x.value]),
+  );
+  return p as Record<string, string>;
+};
+/** ISO instant -> "YYYY-MM-DDTHH:mm" wall time in Berlin (for datetime-local inputs). */
+export function isoToBerlinLocal(iso: string) {
+  const p = berlinParts(new Date(iso).getTime());
+  return `${p["year"]}-${p["month"]}-${p["day"]}T${p["hour"]}:${p["minute"]}`;
+}
+/** Berlin wall time "YYYY-MM-DDTHH:mm" -> ISO instant, independent of the device timezone. */
+export function berlinLocalToIso(local: string) {
+  const [d, t] = local.split("T");
+  const [y, mo, da] = (d ?? "").split("-").map(Number);
+  const [h, mi] = (t ?? "00:00").split(":").map(Number);
+  const wall = Date.UTC(y!, mo! - 1, da!, h!, mi!);
+  let guess = wall;
+  for (let i = 0; i < 2; i++) {
+    const p = berlinParts(guess);
+    const asUtc = Date.UTC(+p["year"]!, +p["month"]! - 1, +p["day"]!, +p["hour"]!, +p["minute"]!);
+    guess = guess - (asUtc - wall);
+  }
+  return new Date(guess).toISOString();
+}
+export const dayNum = (d: string) =>
+  new Intl.DateTimeFormat(locale(), { day: "numeric", timeZone: TIME_ZONE }).format(new Date(d));
+export const monthName = (d: string) =>
+  new Intl.DateTimeFormat(locale(), { month: "long", timeZone: TIME_ZONE }).format(new Date(d));

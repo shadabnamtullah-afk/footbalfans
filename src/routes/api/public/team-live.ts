@@ -30,6 +30,9 @@ export const Route = createFileRoute("/api/public/team-live")({
               "transactions",
               "likes",
               "user_roles",
+              "team_tasks",
+              "match_timers",
+              "timer_controllers",
             ])
               channel.on("postgres_changes", { event: "*", schema: "public", table }, send);
             channel.subscribe((status) => {
