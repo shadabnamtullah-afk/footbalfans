@@ -119,6 +119,7 @@ export function MatchForm({
       </form>
     </Modal>
   );
+}
 export function RsvpButtons({ match }: { match: Match }) {
   const { data } = useSuspenseQuery(teamOptions);
   const action = useAction();
