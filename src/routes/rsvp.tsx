@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Check, X, CalendarDays, Clock3, MapPin, Users, Share2, Lock, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getPublicRsvpData, teamAction } from "@/lib/team/functions";
+import { localizeMatchTitle } from "@/lib/team/i18n";
 import { dateFa, timeFa, fa } from "@/lib/team/rules";
 
 export const Route = createFileRoute("/rsvp")({
@@ -101,7 +102,7 @@ function PublicRsvpPage() {
             </Button>
           </div>
 
-          <h1 className="text-xl font-extrabold">{match.title}</h1>
+          <h1 className="text-xl font-extrabold">{localizeMatchTitle(match.title)}</h1>
 
           <div className="space-y-1.5 text-sm text-muted-foreground">
             <div className="flex items-center gap-2">

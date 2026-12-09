@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { teamOptions } from "@/lib/team/queries";
-import { tr, useT } from "@/lib/team/i18n";
+import { localizeMatchTitle, tr, useT } from "@/lib/team/i18n";
 import { roster, fa, money, dateFa, timeFa, dayNum, monthName, berlinLocalToIso, isoToBerlinLocal, type Match, type Member } from "@/lib/team/rules";
 import court from "@/assets/futsal-court.jpg.asset.json";
 import {
@@ -42,8 +42,6 @@ const positionLabel = (position: string, t: (fa: string, de: string) => string) 
       string
     >)[position] ?? position,
   );
-const displayMatchTitle = (title: string) =>
-  title === "بازی هفتگی" ? tr(title, "Wöchentliches Spiel") : title;
 export function MatchForm({
   open,
   onClose,
@@ -183,13 +181,13 @@ function shareMatch(match: Match, members: Member[]) {
   const waiting = r.waitlist
     .map((p) => members.find((m) => m.id === p.user_id)?.full_name ?? tr("عضو تیم", "Teammitglied"))
     .join("، ");
-  const text = `⚽ Footballfans\n${displayMatchTitle(match.title)}\n📅 ${dateFa(match.starts_at, true)} · ${timeFa(match.starts_at)}\n📍 ${match.location}\n💰 ${money(match.cost)}\n\n${tr("بازیکنان حاضر:", "Angemeldete Spieler:")}\n${names || tr("هنوز کسی ثبت‌نام نکرده", "Noch keine Anmeldungen")}\n${waiting ? `\n${tr("لیست انتظار:", "Warteliste:")} ${waiting}` : ""}\n${fa(r.remaining)} ${tr("جای خالی", "freie Plätze")}`;
+  const text = `⚽ Footballfans\n${localizeMatchTitle(match.title)}\n📅 ${dateFa(match.starts_at, true)} · ${timeFa(match.starts_at)}\n📍 ${match.location}\n💰 ${money(match.cost)}\n\n${tr("بازیکنان حاضر:", "Angemeldete Spieler:")}\n${names || tr("هنوز کسی ثبت‌نام نکرده", "Noch keine Anmeldungen")}\n${waiting ? `\n${tr("لیست انتظار:", "Warteliste:")} ${waiting}` : ""}\n${fa(r.remaining)} ${tr("جای خالی", "freie Plätze")}`;
   window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
 }
 function shareRsvpLink(match?: Match) {
   const rsvpUrl = `${window.location.origin}/rsvp`;
   const text = match
-    ? `⚽ Footballfans - ${tr("اعلام حضور سریع", "Schnelle Anmeldung")}\n${displayMatchTitle(match.title)}\n📅 ${dateFa(match.starts_at, true)} · ${timeFa(match.starts_at)}\n📍 ${match.location}\n\n${tr("برای ثبت حضور یا غیاب، روی لینک زیر بزنید و اسم خودتان را انتخاب کنید:", "Melde dich über den folgenden Link an oder ab und wähle deinen Namen aus:")}\n${rsvpUrl}`
+    ? `⚽ Footballfans - ${tr("اعلام حضور سریع", "Schnelle Anmeldung")}\n${localizeMatchTitle(match.title)}\n📅 ${dateFa(match.starts_at, true)} · ${timeFa(match.starts_at)}\n📍 ${match.location}\n\n${tr("برای ثبت حضور یا غیاب، روی لینک زیر بزنید و اسم خودتان را انتخاب کنید:", "Melde dich über den folgenden Link an oder ab und wähle deinen Namen aus:")}\n${rsvpUrl}`
     : `⚽ Footballfans - ${tr("اعلام حضور سریع در بازی هفتگی", "Schnelle Anmeldung zum Wochenspiel")}\n\n${tr("برای ثبت حضور یا غیاب، روی لینک زیر بزنید و اسم خودتان را انتخاب کنید:", "Melde dich über den folgenden Link an oder ab und wähle deinen Namen aus:")}\n${rsvpUrl}`;
   window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
 }
@@ -266,7 +264,7 @@ export function MatchesPage() {
                   </small>
                 </div>
                 <div className="list-row-body">
-                  <h2>{displayMatchTitle(match.title)}</h2>
+                  <h2>{localizeMatchTitle(match.title)}</h2>
                   <div className="match-meta">
                     <span>
                       <Clock3 />
