@@ -87,24 +87,24 @@ export function BudgetPage() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((t) => (
-                <tr key={t.id}>
+              {rows.map((transaction) => (
+                <tr key={transaction.id}>
                   <td>
                     <span className="flex items-center gap-2">
-                      {t.kind === "income" ? (
+                      {transaction.kind === "income" ? (
                         <ArrowDownLeft size={16} className="income" />
                       ) : (
                         <ArrowUpRight size={16} className="expense" />
                       )}
-                      {t.description}
+                      {transaction.description}
                     </span>
                   </td>
                   <td>
-                    {data.members.find((m) => m.id === t.member_id)?.full_name ?? t("هزینه تیم", "Teamkosten")}
+                    {data.members.find((m) => m.id === transaction.member_id)?.full_name ?? t("هزینه تیم", "Teamkosten")}
                   </td>
-                  <td>{dateFa(t.occurred_at)}</td>
-                  <td className={t.kind === "income" ? "income" : "expense"}>
-                    {t.kind === "income" ? "+" : "−"} {money(t.amount)}
+                  <td>{dateFa(transaction.occurred_at)}</td>
+                  <td className={transaction.kind === "income" ? "income" : "expense"}>
+                    {transaction.kind === "income" ? "+" : "−"} {money(transaction.amount)}
                   </td>
                   {data.me.role === "admin" && (
                     <td>
