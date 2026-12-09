@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { useAction } from "@/components/team/shared";
 import { getTimers, timerCommand } from "@/lib/team/functions";
 import { teamOptions } from "@/lib/team/queries";
+import { localizeError, useLang, useT } from "@/lib/team/i18n";
 import {
   DRAW,
   remainingAt,
@@ -113,19 +114,19 @@ function playWhistle(loopUntilStopped = false) {
   }
 }
 
-const GAME_NAMES = [
-  "بازی اول",
-  "بازی دوم",
-  "بازی سوم",
-  "بازی چهارم",
-  "بازی پنجم",
-  "بازی ششم",
-  "بازی هفتم",
-  "بازی هشتم",
-  "بازی نهم",
-  "بازی دهم",
-  "بازی یازدهم",
-  "بازی دوازدهم",
+const GAME_NAMES: [string, string][] = [
+  ["بازی اول", "Spiel 1"],
+  ["بازی دوم", "Spiel 2"],
+  ["بازی سوم", "Spiel 3"],
+  ["بازی چهارم", "Spiel 4"],
+  ["بازی پنجم", "Spiel 5"],
+  ["بازی ششم", "Spiel 6"],
+  ["بازی هفتم", "Spiel 7"],
+  ["بازی هشتم", "Spiel 8"],
+  ["بازی نهم", "Spiel 9"],
+  ["بازی دهم", "Spiel 10"],
+  ["بازی یازدهم", "Spiel 11"],
+  ["بازی دوازدهم", "Spiel 12"],
 ];
 
 // ==========================================
@@ -134,6 +135,8 @@ const GAME_NAMES = [
 function TimerPage() {
   const qc = useQueryClient();
   const action = useAction();
+  const lang = useLang();
+  const t = useT();
   const { data: teamData } = useSuspenseQuery(teamOptions);
 
   const timersQuery = useQuery({
@@ -144,9 +147,7 @@ function TimerPage() {
 
   const cmd = useMutation({
     mutationFn: timerCommand,
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["live-timers"] });
-    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["live-timers"] }),
   });
 
   const [selectedTimerId, setSelectedTimerId] = useState<string | null>(null);
@@ -155,11 +156,22 @@ function TimerPage() {
 
   const [view, setView] = useState<"auto" | "setup" | "summary">("auto");
   const [minutesInput, setMinutesInput] = useState(7);
-  const [teamInputs, setTeamInputs] = useState(["تیم قرمز", "تیم آبی", "", ""]);
+  const [teamInputs, setTeamInputs] = useState(() => [t("تیم قرمز", "Team Rot"), t("تیم آبی", "Team Blau"), "", ""]);
 
   const [goalPlayerId, setGoalPlayerId] = useState("");
   const [goalTeam, setGoalTeam] = useState("");
   const [sharedSuccess, setSharedSuccess] = useState(false);
+
+  useEffect(() => {
+    setTeamInputs((current) => {
+      const next = [...current];
+      if (current[0] === "تیم قرمز" || current[0] === "Team Rot")
+        next[0] = lang === "de" ? "Team Rot" : "تیم قرمز";
+      if (current[1] === "تیم آبی" || current[1] === "Team Blau")
+        next[1] = lang === "de" ? "Team Blau" : "تیم آبی";
+      return next;
+    });
+  }, [lang]);
 
   const [now, setNow] = useState(() => Date.now());
   const [isWhistling, setIsWhistling] = useState(false);
@@ -195,21 +207,31 @@ function TimerPage() {
   }, [isRunning, remMs, state?.running]);
 
   useEffect(() => {
-    const requestWakeLock = async () => {
+    let active = true;
+    const syncWakeLock = async () => {
+      if (!isRunning || document.visibilityState !== "visible") {
+        const lock = wakeLockRef.current;
+        wakeLockRef.current = null;
+        if (lock) await lock.release().catch(() => {});
+        return;
+      }
+      if (!("wakeLock" in navigator) || wakeLockRef.current) return;
       try {
-        if ("wakeLock" in navigator && isRunning) {
-          wakeLockRef.current = await navigator.wakeLock.request("screen");
-        }
-      } catch {}
+        const lock = await navigator.wakeLock.request("screen");
+        if (active) wakeLockRef.current = lock;
+        else await lock.release();
+      } catch {
+        // Wake Lock is optional and may be denied by the browser.
+      }
     };
-    if (isRunning) {
-      requestWakeLock();
-    } else if (wakeLockRef.current) {
-      wakeLockRef.current.release().catch(() => {});
-      wakeLockRef.current = null;
-    }
+    void syncWakeLock();
+    document.addEventListener("visibilitychange", syncWakeLock);
     return () => {
-      if (wakeLockRef.current) wakeLockRef.current.release().catch(() => {});
+      active = false;
+      document.removeEventListener("visibilitychange", syncWakeLock);
+      const lock = wakeLockRef.current;
+      wakeLockRef.current = null;
+      if (lock) void lock.release().catch(() => {});
     };
   }, [isRunning]);
 
@@ -232,16 +254,21 @@ function TimerPage() {
   };
 
   const handleCreateFirstTimer = async () => {
-    const name = newTimerName.trim() || "زمین اصلی";
-    await cmd.mutateAsync({ kind: "create", name });
-    setNewTimerName("");
-    setShowCreateTimer(false);
+    const name = newTimerName.trim() || t("زمین اصلی", "Hauptplatz");
+    try {
+      const timerId = await cmd.mutateAsync({ kind: "create", name });
+      if (typeof timerId === "string") setSelectedTimerId(timerId);
+      setNewTimerName("");
+      setShowCreateTimer(false);
+    } catch {
+      // The mutation error is rendered beside the form.
+    }
   };
 
   if (timersQuery.isLoading) {
     return (
       <div className="max-w-md mx-auto py-12 text-center text-muted-foreground">
-        در حال اتصال به تایمر زنده...
+        {t("در حال اتصال به تایمر زنده...", "Verbindung zum Live-Timer wird hergestellt...")}
       </div>
     );
   }
@@ -251,19 +278,20 @@ function TimerPage() {
       <div className="max-w-md mx-auto flex flex-col gap-4 py-8 px-4 text-center">
         <div className="bg-card border rounded-2xl p-6 space-y-4 shadow-sm">
           <Radio className="w-10 h-10 text-primary mx-auto animate-pulse" />
-          <h1 className="text-xl font-extrabold">تایمر زنده مسابقات</h1>
+          <h1 className="text-xl font-extrabold">{t("تایمر زنده مسابقات", "Live-Spiel-Timer")}</h1>
           <p className="text-sm text-muted-foreground">
             {canControl
-              ? "برای شروع مسابقات امروز، اولین تایمر زمین را بسازید تا همه اعضا به صورت زنده آن را ببینند."
-              : "هنوز تایمری توسط مدیر تیم فعال نشده است. به محض شروع بازی، زمان و نتایج به صورت زنده اینجا نمایش داده می‌شود."}
+              ? t("برای شروع مسابقات امروز، اولین تایمر زمین را بسازید تا همه اعضا به صورت زنده آن را ببینند.", "Erstelle den ersten Platz-Timer, damit alle Teammitglieder die heutigen Spiele live verfolgen können.")
+              : t("هنوز تایمری توسط مدیر تیم فعال نشده است. به محض شروع بازی، زمان و نتایج به صورت زنده اینجا نمایش داده می‌شود.", "Der Teamadmin hat noch keinen Timer gestartet. Sobald das Spiel beginnt, werden Zeit und Ergebnisse hier live angezeigt.")}
           </p>
+          {cmd.error && <p className="text-sm text-destructive" role="alert">{localizeError(cmd.error)}</p>}
           {canControl && (
             <div className="space-y-2 pt-2">
               <input
                 type="text"
                 value={newTimerName}
                 onChange={(e) => setNewTimerName(e.target.value)}
-                placeholder="نام تایمر (مثلاً زمین ۱)"
+                placeholder={t("نام تایمر (مثلاً زمین ۱)", "Timername (z. B. Platz 1)")}
                 className="w-full h-11 px-3 rounded-xl border bg-background text-sm text-center"
               />
               <Button
@@ -273,7 +301,7 @@ function TimerPage() {
                 onClick={handleCreateFirstTimer}
               >
                 <Plus className="w-5 h-5" />
-                ساخت تایمر زنده
+                {t("ساخت تایمر زنده", "Live-Timer erstellen")}
               </Button>
             </div>
           )}
@@ -295,8 +323,8 @@ function TimerPage() {
   const currentMatchIndex = state.history.length;
   const currentMatchLabel =
     currentMatchIndex < GAME_NAMES.length
-      ? GAME_NAMES[currentMatchIndex]
-      : `بازی ${currentMatchIndex + 1}`;
+    ? t(...GAME_NAMES[currentMatchIndex]!)
+    : `${t("بازی", "Spiel")} ${currentMatchIndex + 1}`;
 
   const stats = teamStats(state);
   const scorers = topScorers(state);
@@ -310,26 +338,26 @@ function TimerPage() {
     if (state.history.length === 0 || action.isPending) return;
 
     const lines = [
-      `📊 نتایج زنده مسابقات امروز (${activeTimer.name} - ${state.history.length} بازی):`,
-      `🏆 بیشترین برد: ${topWinsTeam?.team} (${topWinsTeam?.wins} برد)`,
-      `🔥 بیشترین برد متوالی: ${topStreakTeam?.team} (${topStreakTeam?.maxStreak} برد پشت سر هم)`,
+      `📊 ${t("نتایج زنده مسابقات امروز", "Live-Ergebnisse von heute")} (${activeTimer.name} - ${state.history.length} ${t("بازی", "Spiele")}):`,
+      `🏆 ${t("بیشترین برد", "Meiste Siege")}: ${topWinsTeam?.team} (${topWinsTeam?.wins} ${t("برد", "Siege")})`,
+      `🔥 ${t("بیشترین برد متوالی", "Längste Siegesserie")}: ${topStreakTeam?.team} (${topStreakTeam?.maxStreak} ${t("برد پشت سر هم", "Siege in Folge")})`,
       ...(scorers.length > 0
         ? [
-            `⚽ بهترین گلزنان: ${scorers
+            `⚽ ${t("بهترین گلزنان", "Top-Torschützen")}: ${scorers
               .slice(0, 3)
               .map((sc) => {
                 const name =
-                  teamData.members.find((m) => m.id === sc.userId)?.full_name ?? "بازیکن";
-                return `${name} (${sc.goals} گل)`;
+                  teamData.members.find((m) => m.id === sc.userId)?.full_name ?? t("بازیکن", "Spieler");
+                return `${name} (${sc.goals} ${t("گل", "Tore")})`;
               })
               .join("، ")}`,
           ]
         : []),
       ``,
-      `جدول کامل:`,
+      t("جدول کامل:", "Vollständige Tabelle:"),
       ...stats.map(
         (s, idx) =>
-          `${idx + 1}. ${s.team}: ${s.wins} برد | ${s.draws} مساوی | ${s.losses} باخت (متوالی: ${s.maxStreak})`
+          `${idx + 1}. ${s.team}: ${s.wins} ${t("برد", "Siege")} | ${s.draws} ${t("مساوی", "Unentschieden")} | ${s.losses} ${t("باخت", "Niederlagen")} (${t("متوالی", "Serie")}: ${s.maxStreak})`
       ),
     ];
 
@@ -371,7 +399,7 @@ function TimerPage() {
           onClick={() => setShowCreateTimer(!showCreateTimer)}
         >
           <Plus className="w-3.5 h-3.5" />
-          تایمر جدید
+          {t("تایمر جدید", "Neuer Timer")}
         </Button>
       )}
     </div>
@@ -388,6 +416,7 @@ function TimerPage() {
     return (
       <div className="max-w-md mx-auto flex flex-col gap-4 py-3 px-4">
         <TimerSwitcher />
+        {cmd.error && <p className="text-sm text-destructive" role="alert">{localizeError(cmd.error)}</p>}
 
         {showCreateTimer && canControl && (
           <div className="bg-card border rounded-xl p-3 flex gap-2">
@@ -395,24 +424,24 @@ function TimerPage() {
               type="text"
               value={newTimerName}
               onChange={(e) => setNewTimerName(e.target.value)}
-              placeholder="نام تایمر جدید (مثلاً زمین ۲)"
+              placeholder={t("نام تایمر جدید (مثلاً زمین ۲)", "Neuer Timername (z. B. Platz 2)")}
               className="flex-1 h-9 px-3 rounded-lg border bg-background text-sm"
             />
             <Button size="sm" onClick={handleCreateFirstTimer} disabled={cmd.isPending}>
-              ایجاد
+              {t("ایجاد", "Erstellen")}
             </Button>
           </div>
         )}
 
         <div className="text-center">
-          <h1 className="text-xl font-extrabold">تنظیمات روز مسابقه ({activeTimer.name})</h1>
+          <h1 className="text-xl font-extrabold">{t("تنظیمات روز مسابقه", "Spieleinstellungen")} ({activeTimer.name})</h1>
           <p className="text-xs text-muted-foreground mt-1">
-            در حالت ۴ تیمه، با نتیجه مساوی هر دو تیم خارج شده و ۲ تیم منتظر وارد زمین می‌شوند
+            {t("در حالت ۴ تیمه، با نتیجه مساوی هر دو تیم خارج شده و ۲ تیم منتظر وارد زمین می‌شوند", "Bei vier Teams verlassen bei einem Unentschieden beide Teams das Feld und die nächsten zwei kommen hinein.")}
           </p>
         </div>
 
         <div className="bg-card border rounded-2xl p-4 shadow-sm space-y-3">
-          <div className="text-sm font-bold text-center">مدت زمان هر بازی (دقیقه)</div>
+          <div className="text-sm font-bold text-center">{t("مدت زمان هر بازی (دقیقه)", "Spieldauer (Minuten)")}</div>
           <div className="flex items-center justify-center gap-4">
             <Button
               variant="outline"
@@ -444,14 +473,14 @@ function TimerPage() {
                 variant={minutesInput === preset ? "default" : "secondary"}
                 onClick={() => setMinutesInput(preset)}
               >
-                {preset} دقیقه
+                {preset} {t("دقیقه", "Minuten")}
               </Button>
             ))}
           </div>
         </div>
 
         <div className="bg-card border rounded-2xl p-4 shadow-sm space-y-2.5">
-          <div className="text-sm font-bold">نام تیم‌ها (۲ تا ۴ تیم)</div>
+          <div className="text-sm font-bold">{t("نام تیم‌ها (۲ تا ۴ تیم)", "Teamnamen (2 bis 4 Teams)")}</div>
           {teamInputs.map((val, idx) => (
             <input
               key={idx}
@@ -464,7 +493,9 @@ function TimerPage() {
                 setTeamInputs(copy);
               }}
               placeholder={
-                idx < 2 ? `نام تیم ${idx + 1} (الزامی)` : `نام تیم ${idx + 1} (اختیاری)`
+                idx < 2
+                  ? `${t("نام تیم", "Teamname")} ${idx + 1} (${t("الزامی", "erforderlich")})`
+                  : `${t("نام تیم", "Teamname")} ${idx + 1} (${t("اختیاری", "optional")})`
               }
               className="w-full h-11 px-3 rounded-xl border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-primary"
             />
@@ -481,18 +512,18 @@ function TimerPage() {
               setView("match");
             }}
           >
-            شروع مسابقات ({validTeams.length} تیم)
+            {t("شروع مسابقات", "Spiele starten")} ({validTeams.length} {t("تیم", "Teams")})
           </Button>
         ) : (
           <div className="text-center text-xs text-muted-foreground bg-muted/50 p-3 rounded-xl flex items-center justify-center gap-1.5">
             <Lock className="w-4 h-4" />
-            فقط مدیر تیم می‌تواند بازی را تنظیم و شروع کند.
+            {t("فقط مدیر تیم می‌تواند بازی را تنظیم و شروع کند.", "Nur der Teamadmin kann Spiele einstellen und starten.")}
           </div>
         )}
 
         {isConfigured && (
           <Button variant="ghost" size="sm" onClick={() => setView("match")}>
-            بازگشت به زمین مسابقه ←
+            {t("بازگشت به زمین مسابقه", "Zurück zum Spielfeld")} ←
           </Button>
         )}
       </div>
@@ -506,11 +537,12 @@ function TimerPage() {
     return (
       <div className="max-w-md mx-auto flex flex-col gap-4 py-3 px-4">
         <TimerSwitcher />
+        {cmd.error && <p className="text-sm text-destructive" role="alert">{localizeError(cmd.error)}</p>}
 
         <div className="text-center">
-          <h1 className="text-xl font-extrabold">جدول نتایج و گلزنان</h1>
+          <h1 className="text-xl font-extrabold">{t("جدول نتایج و گلزنان", "Ergebnisse und Torschützen")}</h1>
           <p className="text-xs text-muted-foreground">
-            مجموع بازی‌های انجام شده: {state.history.length} بازی
+            {t("مجموع بازی‌های انجام شده:", "Gespielte Partien insgesamt:")} {state.history.length}
           </p>
         </div>
 
@@ -518,19 +550,19 @@ function TimerPage() {
           <div className="grid grid-cols-2 gap-3">
             <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3.5 text-center">
               <Trophy className="w-6 h-6 text-amber-500 mx-auto mb-1" />
-              <div className="text-[11px] text-muted-foreground">بیشترین برد</div>
+              <div className="text-[11px] text-muted-foreground">{t("بیشترین برد", "Meiste Siege")}</div>
               <div className="text-base font-black mt-0.5">{topWinsTeam?.team}</div>
               <div className="text-xs font-bold text-amber-600 mt-0.5">
-                {topWinsTeam?.wins} پیروزی
+                {topWinsTeam?.wins} {t("پیروزی", "Siege")}
               </div>
             </div>
 
             <div className="bg-orange-500/10 border border-orange-500/30 rounded-2xl p-3.5 text-center">
               <Flame className="w-6 h-6 text-orange-500 mx-auto mb-1" />
-              <div className="text-[11px] text-muted-foreground">بیشترین برد متوالی</div>
+              <div className="text-[11px] text-muted-foreground">{t("بیشترین برد متوالی", "Längste Siegesserie")}</div>
               <div className="text-base font-black mt-0.5">{topStreakTeam?.team}</div>
               <div className="text-xs font-bold text-orange-600 mt-0.5">
-                {topStreakTeam?.maxStreak} برد پشت سر هم
+                {topStreakTeam?.maxStreak} {t("برد پشت سر هم", "Siege in Folge")}
               </div>
             </div>
           </div>
@@ -540,11 +572,11 @@ function TimerPage() {
           <table className="w-full text-sm text-right">
             <thead className="bg-muted/50 text-muted-foreground text-xs">
               <tr>
-                <th className="p-2.5">تیم</th>
-                <th className="p-2.5 text-center">برد</th>
-                <th className="p-2.5 text-center">مساوی</th>
-                <th className="p-2.5 text-center">باخت</th>
-                <th className="p-2.5 text-center">متوالی</th>
+                <th className="p-2.5">{t("تیم", "Team")}</th>
+                <th className="p-2.5 text-center">{t("برد", "Siege")}</th>
+                <th className="p-2.5 text-center">{t("مساوی", "Unentschieden")}</th>
+                <th className="p-2.5 text-center">{t("باخت", "Niederlagen")}</th>
+                <th className="p-2.5 text-center">{t("متوالی", "Serie")}</th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -564,7 +596,7 @@ function TimerPage() {
         <div className="bg-card border rounded-2xl p-3.5 shadow-sm space-y-2">
           <div className="text-sm font-bold flex items-center gap-1.5">
             <GoalIcon className="w-4 h-4 text-emerald-600" />
-            بهترین گلزنان امروز
+            {t("بهترین گلزنان امروز", "Top-Torschützen heute")}
           </div>
           {scorers.length > 0 ? (
             <div className="divide-y">
@@ -573,10 +605,10 @@ function TimerPage() {
                 return (
                   <div key={sc.userId} className="py-2 flex items-center justify-between text-sm">
                     <span className="font-medium">
-                      {i + 1}. {player?.full_name ?? "بازیکن"}
+                      {i + 1}. {player?.full_name ?? t("بازیکن", "Spieler")}
                     </span>
                     <span className="font-black text-emerald-600 bg-emerald-500/10 px-2.5 py-0.5 rounded-full text-xs">
-                      {sc.goals} گل ⚽
+                      {sc.goals} {t("گل", "Tore")} ⚽
                     </span>
                   </div>
                 );
@@ -584,7 +616,7 @@ function TimerPage() {
             </div>
           ) : (
             <div className="text-xs text-muted-foreground text-center py-2">
-              هنوز گلی ثبت نشده است.
+              {t("هنوز گلی ثبت نشده است.", "Bisher wurden keine Tore erfasst.")}
             </div>
           )}
         </div>
@@ -599,12 +631,12 @@ function TimerPage() {
             {sharedSuccess ? (
               <>
                 <Check className="w-5 h-5" />
-                نتایج در رختکن تیم منتشر شد!
+                {t("نتایج در رختکن تیم منتشر شد!", "Die Ergebnisse wurden in der Teamkabine geteilt!")}
               </>
             ) : (
               <>
                 <Send className="w-5 h-5" />
-                اشتراک‌گذاری نتایج در رختکن تیم
+                {t("اشتراک‌گذاری نتایج در رختکن تیم", "Ergebnisse in der Teamkabine teilen")}
               </>
             )}
           </Button>
@@ -617,7 +649,7 @@ function TimerPage() {
             className="h-11 font-bold"
             onClick={() => setView("match")}
           >
-            بازگشت به زمین مسابقه
+            {t("بازگشت به زمین مسابقه", "Zurück zum Spielfeld")}
           </Button>
 
           {canControl && (
@@ -631,14 +663,14 @@ function TimerPage() {
                 }}
               >
                 <RefreshCw className="w-4 h-4" />
-                شروع روز جدید
+                {t("شروع روز جدید", "Neuen Spieltag starten")}
               </Button>
               {timers.length > 1 && (
                 <Button
                   variant="outline"
                   size="icon"
                   className="h-11 w-11 text-destructive"
-                  title="حذف این تایمر"
+                  title={t("حذف این تایمر", "Diesen Timer löschen")}
                   onClick={() => {
                     cmd.mutate({ kind: "delete", id: activeTimer.id });
                     setSelectedTimerId(null);
@@ -660,6 +692,7 @@ function TimerPage() {
   return (
     <div className="max-w-md mx-auto flex flex-col items-center gap-3.5 py-3 px-4 select-none">
       <TimerSwitcher />
+      {cmd.error && <p className="w-full text-sm text-destructive text-center" role="alert">{localizeError(cmd.error)}</p>}
 
       {showCreateTimer && canControl && (
         <div className="w-full bg-card border rounded-xl p-3 flex gap-2">
@@ -667,11 +700,11 @@ function TimerPage() {
             type="text"
             value={newTimerName}
             onChange={(e) => setNewTimerName(e.target.value)}
-            placeholder="نام تایمر جدید (مثلاً زمین ۲)"
+            placeholder={t("نام تایمر جدید (مثلاً زمین ۲)", "Neuer Timername (z. B. Platz 2)")}
             className="flex-1 h-9 px-3 rounded-lg border bg-background text-sm"
           />
           <Button size="sm" onClick={handleCreateFirstTimer} disabled={cmd.isPending}>
-            ایجاد
+            {t("ایجاد", "Erstellen")}
           </Button>
         </div>
       )}
@@ -694,17 +727,17 @@ function TimerPage() {
             className="gap-1 px-2"
           >
             <Settings className="w-4 h-4" />
-            تنظیمات
+            {t("تنظیمات", "Einstellungen")}
           </Button>
         ) : (
           <span className="text-[11px] text-emerald-600 font-bold flex items-center gap-1 bg-emerald-500/10 px-2.5 py-1 rounded-full">
             <Radio className="w-3.5 h-3.5 animate-pulse" />
-            پخش زنده
+            {t("پخش زنده", "Live")}
           </span>
         )}
 
         <span className="text-xs bg-primary/10 text-primary font-bold px-3 py-1 rounded-full">
-          {currentMatchLabel} ({state.minutes} دقیقه)
+          {currentMatchLabel} ({state.minutes} {t("دقیقه", "Minuten")})
         </span>
 
         <Button
@@ -714,13 +747,13 @@ function TimerPage() {
           className="gap-1 font-bold px-2.5"
         >
           <Trophy className="w-4 h-4 text-amber-500" />
-          جدول ({state.history.length})
+          {t("جدول", "Tabelle")} ({state.history.length})
         </Button>
       </div>
 
       <div className="grid grid-cols-3 items-center w-full bg-card border rounded-2xl p-3 shadow-sm text-center">
         <div>
-          <div className="text-xs text-muted-foreground">تیم اول</div>
+          <div className="text-xs text-muted-foreground">{t("تیم اول", "Team 1")}</div>
           <div className="font-black text-base truncate mt-0.5">{state.teamA}</div>
           <div className="text-2xl font-black text-primary mt-1">{goalsA}</div>
         </div>
@@ -729,13 +762,13 @@ function TimerPage() {
           <span className="text-xs font-bold text-muted-foreground">VS</span>
           {state.queue.length > 0 && (
             <span className="text-[10px] text-muted-foreground mt-1 bg-muted px-2 py-0.5 rounded-full">
-              نوبت بعدی: {state.queue[0]}
+              {t("نوبت بعدی:", "Als Nächstes:")} {state.queue[0]}
             </span>
           )}
         </div>
 
         <div>
-          <div className="text-xs text-muted-foreground">تیم دوم</div>
+          <div className="text-xs text-muted-foreground">{t("تیم دوم", "Team 2")}</div>
           <div className="font-black text-base truncate mt-0.5">{state.teamB}</div>
           <div className="text-2xl font-black text-primary mt-1">{goalsB}</div>
         </div>
@@ -750,11 +783,11 @@ function TimerPage() {
             : "border-muted bg-card text-foreground"
         }`}
       >
-        <span className="text-5xl font-black tracking-wider font-mono" dir="ltr">
+        <span className="text-5xl font-black tracking-wider" dir="ltr">
           {formattedTime}
         </span>
         <span className="text-xs text-muted-foreground mt-2">
-          {remMs === 0 ? "سوت پایان!" : isRunning ? "در حال بازی..." : "آماده شروع"}
+          {remMs === 0 ? t("سوت پایان!", "Abpfiff!") : isRunning ? t("در حال بازی...", "Spiel läuft...") : t("آماده شروع", "Bereit zum Start")}
         </span>
       </div>
 
@@ -766,7 +799,7 @@ function TimerPage() {
           onClick={handleStopWhistle}
         >
           <Volume2 className="w-5 h-5" />
-          قطع صدای سوت
+          {t("قطع صدای سوت", "Pfeife ausschalten")}
         </Button>
       )}
 
@@ -781,7 +814,7 @@ function TimerPage() {
               onClick={() => runOp({ op: isRunning ? "pause" : "start" })}
             >
               {isRunning ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
-              {isRunning ? "توقف" : "شروع"}
+              {isRunning ? t("توقف", "Pause") : t("شروع", "Start")}
             </Button>
 
             <Button
@@ -790,7 +823,7 @@ function TimerPage() {
               className="h-12 px-3.5"
               disabled={cmd.isPending}
               onClick={() => runOp({ op: "resetClock" })}
-              title="ریست زمان"
+              title={t("ریست زمان", "Zeit zurücksetzen")}
             >
               <RotateCcw className="w-5 h-5" />
             </Button>
@@ -802,7 +835,7 @@ function TimerPage() {
                 className="h-12 px-3.5 text-amber-600 border-amber-500/40"
                 disabled={cmd.isPending}
                 onClick={() => runOp({ op: "undo" })}
-                title="بازگشت (Undo)"
+                title={t("بازگشت (Undo)", "Letzte Aktion rückgängig")}
               >
                 <Undo2 className="w-5 h-5" />
               </Button>
@@ -813,7 +846,7 @@ function TimerPage() {
               variant="outline"
               className="h-12 px-3.5"
               onClick={() => playWhistle(false)}
-              title="تست سوت"
+              title={t("تست سوت", "Pfeife testen")}
             >
               <Volume2 className="w-5 h-5" />
             </Button>
@@ -822,7 +855,7 @@ function TimerPage() {
           <div className="w-full bg-card border rounded-2xl p-3 space-y-2 shadow-sm">
             <div className="text-xs font-bold text-muted-foreground flex items-center gap-1">
               <GoalIcon className="w-3.5 h-3.5 text-emerald-600" />
-              ثبت گل (اضافه شدن به جدول گلزنان):
+              {t("ثبت گل (اضافه شدن به جدول گلزنان):", "Tor erfassen (wird zur Torschützenliste hinzugefügt):")}
             </div>
             <div className="flex gap-1.5">
               <select
@@ -839,7 +872,7 @@ function TimerPage() {
                 onChange={(e) => setGoalPlayerId(e.target.value)}
                 className="h-10 px-2 rounded-xl border bg-background text-xs flex-1 min-w-0"
               >
-                <option value="">انتخاب گلزن...</option>
+                <option value="">{t("انتخاب گلزن...", "Torschützen auswählen...")}</option>
                 {approvedMembers.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.full_name}
@@ -860,7 +893,7 @@ function TimerPage() {
                   setGoalPlayerId("");
                 }}
               >
-                +۱ گل
+                +1 {t("گل", "Tor")}
               </Button>
             </div>
           </div>
@@ -868,7 +901,7 @@ function TimerPage() {
           <div className="w-full bg-muted/40 border rounded-2xl p-3 space-y-2">
             <div className="text-xs font-bold text-center text-muted-foreground flex items-center justify-center gap-1">
               <CheckCircle2 className="w-3.5 h-3.5" />
-              ثبت نتیجه {currentMatchLabel} و چرخش تیم‌ها:
+              {t("ثبت نتیجه", "Ergebnis erfassen")} {currentMatchLabel} {t("و چرخش تیم‌ها:", "und Teams rotieren:")}
             </div>
             <div className="grid grid-cols-3 gap-2">
               <Button
@@ -877,7 +910,7 @@ function TimerPage() {
                 className="h-11 font-bold text-xs px-1 truncate hover:bg-primary hover:text-primary-foreground"
                 onClick={() => runOp({ op: "result", winner: state.teamA })}
               >
-                برد {state.teamA}
+                {t("برد", "Sieg")} {state.teamA}
               </Button>
               <Button
                 variant="outline"
@@ -885,7 +918,7 @@ function TimerPage() {
                 className="h-11 font-bold text-xs px-1"
                 onClick={() => runOp({ op: "result", winner: DRAW })}
               >
-                مساوی
+                {t("مساوی", "Unentschieden")}
               </Button>
               <Button
                 variant="outline"
@@ -893,7 +926,7 @@ function TimerPage() {
                 className="h-11 font-bold text-xs px-1 truncate hover:bg-primary hover:text-primary-foreground"
                 onClick={() => runOp({ op: "result", winner: state.teamB })}
               >
-                برد {state.teamB}
+                {t("برد", "Sieg")} {state.teamB}
               </Button>
             </div>
           </div>
@@ -901,17 +934,17 @@ function TimerPage() {
       ) : (
         <div className="w-full text-center text-xs text-muted-foreground bg-muted/40 border rounded-xl p-3 flex items-center justify-center gap-1.5">
           <Lock className="w-3.5 h-3.5" />
-          زمان و نتایج به صورت زنده با گوشی مدیر تیم هماهنگ است.
+          {t("زمان و نتایج به صورت زنده با گوشی مدیر تیم هماهنگ است.", "Zeit und Ergebnisse werden live mit dem Gerät des Teamadmins synchronisiert.")}
         </div>
       )}
 
       {scorers.length > 0 && (
         <div className="w-full bg-card border rounded-2xl p-3 space-y-1.5">
-          <div className="text-xs font-bold text-muted-foreground">⚽ گلزنان برتر امروز</div>
+          <div className="text-xs font-bold text-muted-foreground">⚽ {t("گلزنان برتر امروز", "Top-Torschützen heute")}</div>
           <div className="flex flex-wrap gap-1.5">
             {scorers.slice(0, 5).map((sc) => {
               const name =
-                teamData.members.find((m) => m.id === sc.userId)?.full_name ?? "بازیکن";
+                teamData.members.find((m) => m.id === sc.userId)?.full_name ?? t("بازیکن", "Spieler");
               return (
                 <span
                   key={sc.userId}

@@ -115,7 +115,9 @@ export const getTeamState = createServerFn({ method: "GET" }).handler(async () =
     matches: matches?.data ?? [],
     transactions: transactions?.data ?? [],
     tasks: tasks?.data ?? [],
-    teamTasks: teamTasks?.data ?? [],
+    teamTasks: (teamTasks?.data ?? []).filter(
+      (task) => me.role === "admin" || task.assignee_ids.includes(me.id),
+    ),
     posts: postRows,
     messages: (messages?.data ?? []).reverse(),
     summary: z
@@ -271,6 +273,7 @@ export const teamAction = createServerFn({ method: "POST" })
         admin();
         const ids = [...new Set(data.assignee_ids)];
         const ok = await supabaseAdmin.from("users").select("id").in("id", ids).eq("status", "approved");
+        if (ok.error) throw new Error("اعضای مسئول دریافت نشدند.");
         if ((ok.data?.length ?? 0) !== ids.length) throw new Error("عضو تاییدشده را انتخاب کن.");
         result = await supabaseAdmin.from("team_tasks").insert({
           title: data.title,
@@ -281,8 +284,14 @@ export const teamAction = createServerFn({ method: "POST" })
         break;
       }
       case "teamTaskStatus": {
-        const row = await supabaseAdmin.from("team_tasks").select("assignee_ids").eq("id", data.id).single();
-        if (me.role !== "admin" && !row.data?.assignee_ids.includes(me.id))
+        const row = await supabaseAdmin
+          .from("team_tasks")
+          .select("assignee_ids")
+          .eq("id", data.id)
+          .maybeSingle();
+        if (row.error) throw new Error("مسئولیت پیدا نشد.");
+        if (!row.data) throw new Error("مسئولیت پیدا نشد.");
+        if (me.role !== "admin" && !row.data.assignee_ids.includes(me.id))
           throw new Error("این کار به تو سپرده نشده است.");
         result = await supabaseAdmin.from("team_tasks").update({ status: data.status }).eq("id", data.id);
         break;
@@ -478,25 +487,43 @@ export const timerCommand = createServerFn({ method: "POST" })
     const { requireMember, supabaseAdmin } = await import("./session.server");
     const me = await requireMember();
     if (me.role !== "admin") {
-      const { data: c } = await supabaseAdmin.from("timer_controllers").select("user_id").eq("user_id", me.id).maybeSingle();
+      const { data: c, error } = await supabaseAdmin
+        .from("timer_controllers")
+        .select("user_id")
+        .eq("user_id", me.id)
+        .maybeSingle();
+      if (error) throw new Error("مجوز کنترل تایمر بررسی نشد.");
       if (!c) throw new Error("فقط مدیر یا کنترل‌کننده تایمر می‌تواند این کار را انجام دهد.");
     }
     if (data.kind === "create") {
-      const { error } = await supabaseAdmin
+      const { data: timer, error } = await supabaseAdmin
         .from("match_timers")
-        .insert({ name: data.name, state: emptyTimer() as never, created_by: me.id });
-      if (error) throw new Error("تایمر ساخته نشد.");
-      return true;
+        .insert({ name: data.name, state: emptyTimer() as never, created_by: me.id })
+        .select("id")
+        .single();
+      if (error || !timer) throw new Error("تایمر ساخته نشد.");
+      return timer.id;
     }
     if (data.kind === "delete") {
-      await supabaseAdmin.from("match_timers").delete().eq("id", data.id);
+      const { error } = await supabaseAdmin.from("match_timers").delete().eq("id", data.id);
+      if (error) throw new Error("تایمر حذف نشد.");
       return true;
     }
     for (let attempt = 0; attempt < 3; attempt++) {
-      const { data: row } = await supabaseAdmin.from("match_timers").select("state,version").eq("id", data.id).single();
+      const { data: row, error } = await supabaseAdmin
+        .from("match_timers")
+        .select("state,version")
+        .eq("id", data.id)
+        .maybeSingle();
+      if (error) throw new Error("وضعیت تایمر دریافت نشد.");
       if (!row) throw new Error("تایمر پیدا نشد.");
       if (data.op.op === "goal") {
-        const { data: u } = await supabaseAdmin.from("users").select("status").eq("id", data.op.goal.userId).single();
+        const { data: u, error: userError } = await supabaseAdmin
+          .from("users")
+          .select("status")
+          .eq("id", data.op.goal.userId)
+          .maybeSingle();
+        if (userError) throw new Error("وضعیت بازیکن بررسی نشد.");
         if (u?.status !== "approved") throw new Error("عضو تاییدشده را انتخاب کن.");
       }
       let next: TimerState;
@@ -505,12 +532,13 @@ export const timerCommand = createServerFn({ method: "POST" })
       } catch {
         throw new Error("این کار با وضعیت فعلی بازی ممکن نیست.");
       }
-      const { data: saved } = await supabaseAdmin
+      const { data: saved, error: saveError } = await supabaseAdmin
         .from("match_timers")
         .update({ state: next as never, version: row.version + 1, updated_at: new Date().toISOString() })
         .eq("id", data.id)
         .eq("version", row.version)
         .select("id");
+      if (saveError) throw new Error("تغییر تایمر ذخیره نشد.");
       if (saved?.length) return true;
     }
     throw new Error("هم‌زمان تغییر کرد؛ دوباره امتحان کن.");

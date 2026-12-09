@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { teamOptions } from "@/lib/team/queries";
 import { signOut } from "@/lib/team/functions";
 import { fa, dateFa, money, normalizePhone } from "@/lib/team/rules";
+import { useT } from "@/lib/team/i18n";
 import {
   Heading,
   Avatar,
@@ -29,6 +30,7 @@ import {
 } from "./shared";
 export function ProfilePage() {
   const { data } = useSuspenseQuery(teamOptions);
+  const t = useT();
   const action = useAction();
   const [pinOpen, setPinOpen] = useState(false);
   const [avatar, setAvatar] = useState<string | null>(data.me.avatar_path ?? null);
@@ -47,26 +49,26 @@ export function ProfilePage() {
   }
   return (
     <>
-      <Heading title="پروفایل من" subtitle="حساب خودت، آمار خودت، جای خودت در تیم." />
+      <Heading title={t("پروفایل من", "Mein Profil")} subtitle={t("حساب خودت، آمار خودت، جای خودت در تیم.", "Dein Konto, deine Statistik, dein Platz im Team.")} />
       <div className="profile-grid">
         <div>
           <div className="panel profile-identity">
             <Avatar large member={data.me} />
             <h2>{data.me.full_name}</h2>
             <p>
-              {data.me.position}{" "}
-              {data.me.jersey_number !== null ? `· شماره ${fa(data.me.jersey_number)}` : ""}
+              {t(data.me.position, ({ "بازیکن": "Spieler", "دروازه‌بان": "Torwart", "مدافع": "Verteidiger", "مهاجم": "Stürmer" } as Record<string, string>)[data.me.position] ?? data.me.position)}{" "}
+              {data.me.jersey_number !== null ? `· ${t("شماره", "Nr.")} ${fa(data.me.jersey_number)}` : ""}
             </p>
             <div className="mt-4">
               <span className="tag">
                 <ShieldCheck size={12} />
-                {data.me.role === "admin" ? "مدیر تیم" : "عضو تاییدشده"}
+                {data.me.role === "admin" ? t("مدیر تیم", "Teamadmin") : t("عضو تاییدشده", "Bestätigtes Mitglied")}
               </span>
             </div>
             <div className="profile-stats">
               <div>
                 <strong>{fa(stats?.games ?? 0)}</strong>
-                <small>بازی حاضر</small>
+                <small>{t("بازی حاضر", "Teilnahmen")}</small>
               </div>
               <div>
                 <strong>
@@ -77,28 +79,28 @@ export function ProfilePage() {
                   )}
                   ٪
                 </strong>
-                <small>نرخ حاضری</small>
+                <small>{t("نرخ حاضری", "Teilnahmequote")}</small>
               </div>
             </div>
             <div className="mt-6 flex flex-wrap justify-center gap-2">
               <Button variant="outline" asChild>
-                <Link to="/leaderboard">جدول حاضری</Link>
+                <Link to="/leaderboard">{t("جدول حاضری", "Teilnahmerangliste")}</Link>
               </Button>
               <Button variant="outline" asChild>
-                <Link to="/tasks">کارهای من</Link>
+                <Link to="/tasks">{t("کارهای من", "Meine Aufgaben")}</Link>
               </Button>
               {data.me.role === "admin" && (
                 <Button variant="outline" asChild>
                   <Link to="/admin">
                     <ShieldCheck />
-                    پنل مدیریت
+                    {t("پنل مدیریت", "Admin-Bereich")}
                   </Link>
                 </Button>
               )}
             </div>
             <Button className="mt-6" variant="ghost" onClick={logout}>
               <LogOut />
-              خروج از حساب
+              {t("خروج از حساب", "Abmelden")}
             </Button>
           </div>
         </div>
@@ -106,7 +108,7 @@ export function ProfilePage() {
           <div className="section-heading">
             <h2>
               <UserRound />
-              اطلاعات من
+              {t("اطلاعات من", "Meine Angaben")}
             </h2>
           </div>
           <form
@@ -128,10 +130,10 @@ export function ProfilePage() {
             }}
           >
             <div className="form-grid">
-              <Field label="نام و نام خانوادگی" className="wide">
+              <Field label={t("نام و نام خانوادگی", "Vor- und Nachname")} className="wide">
                 <input
                   name="name"
-                  aria-label="نام و نام خانوادگی"
+                  aria-label={t("نام و نام خانوادگی", "Vor- und Nachname")}
                   defaultValue={data.me.full_name}
                   required
                   minLength={2}
@@ -139,28 +141,28 @@ export function ProfilePage() {
                 />
               </Field>
               <Field
-                label="شماره واتساپ"
+                label={t("شماره واتساپ", "WhatsApp-Nummer")}
                 className="wide"
-                help="شماره واتساپ، شناسه ثابت حساب شماست."
+                help={t("شماره واتساپ، شناسه ثابت حساب شماست.", "Deine WhatsApp-Nummer ist die feste Kennung deines Kontos.")}
               >
                 <input
                   dir="ltr"
                   value={`+${data.me.whatsapp_number ?? ""}`}
                   readOnly
-                  aria-label="شماره واتساپ"
+                  aria-label={t("شماره واتساپ", "WhatsApp-Nummer")}
                 />
               </Field>
-              <Field label="پست مورد علاقه">
-                <select name="position" aria-label="پست مورد علاقه" defaultValue={data.me.position}>
+              <Field label={t("پست مورد علاقه", "Bevorzugte Position")}>
+                <select name="position" aria-label={t("پست مورد علاقه", "Bevorzugte Position")} defaultValue={data.me.position}>
                   {["بازیکن", "دروازه‌بان", "مدافع", "مهاجم"].map((p) => (
-                    <option key={p}>{p}</option>
+                    <option key={p} value={p}>{t(p, ({ "بازیکن": "Spieler", "دروازه‌بان": "Torwart", "مدافع": "Verteidiger", "مهاجم": "Stürmer" } as Record<string, string>)[p] ?? p)}</option>
                   ))}
                 </select>
               </Field>
-              <Field label="شماره پیراهن">
+              <Field label={t("شماره پیراهن", "Trikotnummer")}>
                 <input
                   name="jersey"
-                  aria-label="شماره پیراهن"
+                  aria-label={t("شماره پیراهن", "Trikotnummer")}
                   type="number"
                   min={0}
                   max={99}
@@ -168,13 +170,13 @@ export function ProfilePage() {
                 />
               </Field>
             </div>
-            <Field label="عکس پروفایل">
+            <Field label={t("عکس پروفایل", "Profilbild")}>
               <UploadField onUpload={(path) => setAvatar(path)} />
             </Field>
             {saved && (
               <p className="error-inline">
                 <Check size={15} />
-                اطلاعاتت ذخیره شد.
+                {t("اطلاعاتت ذخیره شد.", "Deine Angaben wurden gespeichert.")}
               </p>
             )}
             <ActionError error={action.error} />
@@ -189,13 +191,13 @@ export function ProfilePage() {
             }}
           >
             <LockKeyhole />
-            تغییر رمز ۴ رقمی
+            {t("تغییر رمز ۴ رقمی", "Vierstellige PIN ändern")}
           </Button>
         </div>
       </div>
       <div className="section-space">
         <div className="section-heading">
-          <h2>تاریخچه پرداخت‌های من</h2>
+          <h2>{t("تاریخچه پرداخت‌های من", "Meine Zahlungshistorie")}</h2>
         </div>
         <div className="panel">
           {payments.map((t) => (
@@ -211,11 +213,11 @@ export function ProfilePage() {
             </div>
           ))}
           {!payments.length && (
-            <Empty text="هنوز پرداختی به نام شما ثبت نشده است." icon={<Wallet />} />
+            <Empty text={t("هنوز پرداختی به نام شما ثبت نشده است.", "Für dich wurden noch keine Zahlungen erfasst.")} icon={<Wallet />} />
           )}
         </div>
       </div>
-      <Modal open={pinOpen} onClose={() => setPinOpen(false)} title="تغییر رمز ورود">
+      <Modal open={pinOpen} onClose={() => setPinOpen(false)} title={t("تغییر رمز ورود", "PIN ändern")}>
         <form
           onSubmit={async (e) => {
             e.preventDefault();
@@ -233,10 +235,10 @@ export function ProfilePage() {
               .catch(() => {});
           }}
         >
-          <Field label="رمز فعلی">
+          <Field label={t("رمز فعلی", "Aktuelle PIN")}>
             <input
               name="current"
-              aria-label="رمز فعلی"
+              aria-label={t("رمز فعلی", "Aktuelle PIN")}
               type="password"
               inputMode="numeric"
               minLength={4}
@@ -245,10 +247,10 @@ export function ProfilePage() {
               autoComplete="current-password"
             />
           </Field>
-          <Field label="رمز جدید">
+          <Field label={t("رمز جدید", "Neue PIN")}>
             <input
               name="next"
-              aria-label="رمز جدید"
+              aria-label={t("رمز جدید", "Neue PIN")}
               type="password"
               inputMode="numeric"
               minLength={4}
@@ -258,7 +260,7 @@ export function ProfilePage() {
             />
           </Field>
           <ActionError error={action.error} />
-          <SaveButton pending={action.isPending} label="ذخیره رمز جدید" />
+          <SaveButton pending={action.isPending} label={t("ذخیره رمز جدید", "Neue PIN speichern")} />
         </form>
       </Modal>
     </>
@@ -266,6 +268,7 @@ export function ProfilePage() {
 }
 export function AdminPage() {
   const { data } = useSuspenseQuery(teamOptions);
+  const t = useT();
   const action = useAction();
   const [filter, setFilter] = useState("pending");
   const [confirm, setConfirm] = useState<{
@@ -274,7 +277,7 @@ export function AdminPage() {
     change: "inactive" | "admin" | "member" | "rejected";
   }>();
   if (data.me.role !== "admin")
-    return <Empty text="این بخش فقط برای مدیر تیم است." icon={<ShieldCheck />} />;
+    return <Empty text={t("این بخش فقط برای مدیر تیم است.", "Dieser Bereich ist nur für Teamadmins verfügbar.")} icon={<ShieldCheck />} />;
   const members = data.members.filter((m) =>
     filter === "pending"
       ? m.status === "pending"
@@ -284,28 +287,28 @@ export function AdminPage() {
   );
   return (
     <>
-      <Heading title="پنل مدیریت" subtitle="تیم خوب، با همراهی و اعتماد ساخته می‌شود." />
+      <Heading title={t("پنل مدیریت", "Admin-Bereich")} subtitle={t("تیم خوب، با همراهی و اعتماد ساخته می‌شود.", "Ein gutes Team entsteht durch Zusammenarbeit und Vertrauen.")} />
       <div className="filter-tabs">
         <Button
           variant="ghost"
           className={filter === "pending" ? "active" : ""}
           onClick={() => setFilter("pending")}
         >
-          در انتظار تایید · {fa(data.members.filter((m) => m.status === "pending").length)}
+          {t("در انتظار تایید", "Ausstehend")} · {fa(data.members.filter((m) => m.status === "pending").length)}
         </Button>
         <Button
           variant="ghost"
           className={filter === "active" ? "active" : ""}
           onClick={() => setFilter("active")}
         >
-          اعضای تیم
+          {t("اعضای تیم", "Teammitglieder")}
         </Button>
         <Button
           variant="ghost"
           className={filter === "inactive" ? "active" : ""}
           onClick={() => setFilter("inactive")}
         >
-          غیرفعال
+          {t("غیرفعال", "Inaktiv")}
         </Button>
       </div>
       <ActionError error={action.error} />
@@ -320,12 +323,12 @@ export function AdminPage() {
               </div>
               <span className="tag muted">
                 {m.role === "admin"
-                  ? "مدیر"
+                  ? t("مدیر", "Admin")
                   : m.status === "pending"
-                    ? "در انتظار تایید"
+                    ? t("در انتظار تایید", "Ausstehend")
                     : m.status === "approved"
-                      ? "عضو تیم"
-                      : "غیرفعال"}
+                      ? t("عضو تیم", "Teammitglied")
+                      : t("غیرفعال", "Inaktiv")}
               </span>
             </div>
             <div className="member-actions">
@@ -339,7 +342,7 @@ export function AdminPage() {
                     }
                   >
                     <Check />
-                    تایید عضویت
+                    {t("تایید عضویت", "Mitgliedschaft bestätigen")}
                   </Button>
                   {m.status === "pending" && (
                     <Button
@@ -350,7 +353,7 @@ export function AdminPage() {
                       }
                     >
                       <X />
-                      رد کردن
+                      {t("رد کردن", "Ablehnen")}
                     </Button>
                   )}
                 </>
@@ -368,14 +371,14 @@ export function AdminPage() {
                     }
                   >
                     <ShieldCheck />
-                    {m.role === "admin" ? "تبدیل به عضو" : "ارتقا به مدیر"}
+                    {m.role === "admin" ? t("تبدیل به عضو", "Zum Mitglied herabstufen") : t("ارتقا به مدیر", "Zum Admin ernennen")}
                   </Button>
                   <Button
                     variant="ghost"
                     size="sm"
                     onClick={() => setConfirm({ id: m.id, name: m.full_name, change: "inactive" })}
                   >
-                    غیرفعال کردن
+                    {t("غیرفعال کردن", "Deaktivieren")}
                   </Button>
                 </>
               ) : null}
@@ -387,7 +390,7 @@ export function AdminPage() {
                     rel="noopener noreferrer"
                   >
                     <Phone />
-                    واتساپ
+                    WhatsApp
                   </a>
                 </Button>
               )}
@@ -398,14 +401,14 @@ export function AdminPage() {
       {!members.length && (
         <div className="panel">
           <Empty
-            text={filter === "pending" ? "درخواست جدیدی برای تایید نیست." : "عضوی در این بخش نیست."}
+            text={filter === "pending" ? t("درخواست جدیدی برای تایید نیست.", "Keine neuen Mitgliedsanfragen.") : t("عضوی در این بخش نیست.", "In diesem Bereich gibt es keine Mitglieder.")}
             icon={<ShieldCheck />}
           />
         </div>
       )}
-      <Modal open={!!confirm} onClose={() => setConfirm(undefined)} title="تایید تغییر عضویت">
+      <Modal open={!!confirm} onClose={() => setConfirm(undefined)} title={t("تایید تغییر عضویت", "Mitgliedschaftsänderung bestätigen")}>
         <p className="text-muted-foreground mb-6 leading-7">
-          آیا تغییر وضعیت «{confirm?.name}» را تایید می‌کنی؟
+          {t("آیا تغییر وضعیت", "Möchtest du den Status von")} «{confirm?.name}» {t("را تایید می‌کنی؟", "ändern?")}
         </p>
         <ActionError error={action.error} />
         <div className="flex gap-3">
@@ -419,10 +422,10 @@ export function AdminPage() {
                 .catch(() => {});
             }}
           >
-            تایید تغییر
+            {t("تایید تغییر", "Änderung bestätigen")}
           </Button>
           <Button variant="outline" onClick={() => setConfirm(undefined)}>
-            انصراف
+            {t("انصراف", "Abbrechen")}
           </Button>
         </div>
       </Modal>
