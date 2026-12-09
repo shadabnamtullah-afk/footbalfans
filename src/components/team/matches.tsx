@@ -119,7 +119,6 @@ export function MatchForm({
       </form>
     </Modal>
   );
-}
 export function RsvpButtons({ match }: { match: Match }) {
   const { data } = useSuspenseQuery(teamOptions);
   const action = useAction();
@@ -129,7 +128,12 @@ export function RsvpButtons({ match }: { match: Match }) {
     <div>
       <div className="match-response">
         <Button
-          variant={response === "in" ? "default" : "outline"}
+          variant="default"
+          className={
+            response === "in"
+              ? "bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm"
+              : "bg-emerald-600/90 text-white hover:bg-emerald-600 border border-emerald-400/40 shadow-sm"
+          }
           disabled={ended || action.isPending}
           onClick={() => action.mutate({ action: "rsvp", matchId: match.id, response: "in" })}
         >
@@ -138,6 +142,11 @@ export function RsvpButtons({ match }: { match: Match }) {
         </Button>
         <Button
           variant="secondary"
+          className={
+            response === "out"
+              ? "bg-rose-600 text-white hover:bg-rose-700"
+              : "bg-slate-800 text-white hover:bg-slate-700 border border-white/15"
+          }
           disabled={ended || action.isPending}
           onClick={() => action.mutate({ action: "rsvp", matchId: match.id, response: "out" })}
         >
@@ -149,6 +158,7 @@ export function RsvpButtons({ match }: { match: Match }) {
     </div>
   );
 }
+
 function shareMatch(match: Match, members: Member[]) {
   const r = roster(match);
   const names = r.players
