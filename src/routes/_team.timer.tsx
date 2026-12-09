@@ -24,6 +24,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useAction } from "@/components/team/shared";
 import { getTimers, timerCommand } from "@/lib/team/functions";
+import { triggerHapticFeedback } from "@/lib/team/haptics";
 import { teamOptions } from "@/lib/team/queries";
 import { localizeError, useLang, useT } from "@/lib/team/i18n";
 import {
@@ -811,7 +812,10 @@ function TimerPage() {
               className="flex-1 h-12 text-base font-bold gap-2"
               variant={isRunning ? "secondary" : "default"}
               disabled={cmd.isPending}
-              onClick={() => runOp({ op: isRunning ? "pause" : "start" })}
+              onClick={() => {
+                triggerHapticFeedback();
+                runOp({ op: isRunning ? "pause" : "start" });
+              }}
             >
               {isRunning ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
               {isRunning ? t("توقف", "Pause") : t("شروع", "Start")}
@@ -886,6 +890,7 @@ function TimerPage() {
                 disabled={!goalPlayerId || cmd.isPending}
                 onClick={() => {
                   if (!goalPlayerId) return;
+                  triggerHapticFeedback();
                   runOp({
                     op: "goal",
                     goal: { userId: goalPlayerId, team: goalTeam || state.teamA },

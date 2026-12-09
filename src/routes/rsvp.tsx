@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Check, X, CalendarDays, Clock3, MapPin, Users, Share2, Lock, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { getPublicRsvpData, teamAction } from "@/lib/team/functions";
+import { triggerHapticFeedback } from "@/lib/team/haptics";
 import { localizeMatchTitle } from "@/lib/team/i18n";
 import { dateFa, timeFa, fa } from "@/lib/team/rules";
 
@@ -37,6 +38,7 @@ function PublicRsvpPage() {
 
   const handleVote = async (response: "in" | "out") => {
     if (!me || !match || submitting) return;
+    triggerHapticFeedback();
     setSubmitting(true);
     try {
       await teamAction({
