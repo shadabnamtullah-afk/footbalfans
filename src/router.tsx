@@ -21,7 +21,18 @@ export const getRouter = () => {
     defaultGcTime: 300_000,
     defaultPreload: "viewport",
     defaultPreloadStaleTime: 30_000,
-    defaultPendingMs: 100,
+    defaultPendingMs: 0,
+    defaultPendingMinMs: 0,
+    defaultPendingComponent: () => (
+      <div
+        className="navigation-progress"
+        role="progressbar"
+        aria-label="Loading page"
+        aria-valuetext="Loading"
+      >
+        <span />
+      </div>
+    ),
   });
 
   return router;

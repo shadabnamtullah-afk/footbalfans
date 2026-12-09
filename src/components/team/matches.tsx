@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { teamOptions } from "@/lib/team/queries";
+import { triggerHapticFeedback } from "@/lib/team/haptics";
 import { localizeMatchTitle, tr, useT } from "@/lib/team/i18n";
 import { roster, fa, money, dateFa, timeFa, dayNum, monthName, berlinLocalToIso, isoToBerlinLocal, type Match, type Member } from "@/lib/team/rules";
 import court from "@/assets/futsal-court.jpg.asset.json";
@@ -139,6 +140,10 @@ export function RsvpButtons({ match }: { match: Match }) {
   const t = useT();
   const response = match.attendance.find((a) => a.user_id === data.me.id)?.response;
   const ended = new Date(match.starts_at) <= new Date();
+  const submitRsvp = (nextResponse: "in" | "out") => {
+    triggerHapticFeedback();
+    action.mutate({ action: "rsvp", matchId: match.id, response: nextResponse });
+  };
   return (
     <div>
       <div className="match-response">
@@ -150,7 +155,7 @@ export function RsvpButtons({ match }: { match: Match }) {
               : "bg-emerald-600/90 text-white hover:bg-emerald-600 border border-emerald-400/40 shadow-sm"
           }
           disabled={ended || action.isPending}
-          onClick={() => action.mutate({ action: "rsvp", matchId: match.id, response: "in" })}
+          onClick={() => submitRsvp("in")}
         >
           <Check />
           {response === "in" ? t("حاضر هستی", "Du bist angemeldet") : t("حاضر هستم", "Ich bin dabei")}
@@ -163,7 +168,7 @@ export function RsvpButtons({ match }: { match: Match }) {
               : "bg-slate-800 text-white hover:bg-slate-700 border border-white/15"
           }
           disabled={ended || action.isPending}
-          onClick={() => action.mutate({ action: "rsvp", matchId: match.id, response: "out" })}
+          onClick={() => submitRsvp("out")}
         >
           <X />
           {t("غایب هستم", "Ich bin nicht dabei")}

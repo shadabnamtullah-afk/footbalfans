@@ -47,27 +47,32 @@ export const getTeamState = createServerFn({ method: "GET" }).handler(async () =
     .order("created_at")
     .limit(300);
   if (me.role !== "admin") membersQuery.eq("status", "approved");
-  const results = await Promise.all([
-    membersQuery,
-    supabaseAdmin
-      .from("matches")
-      .select("*,attendance(user_id,response,created_at)")
-      .order("starts_at", { ascending: false })
-      .limit(200),
-    supabaseAdmin
-      .from("transactions")
-      .select("*")
-      .order("occurred_at", { ascending: false })
-      .limit(500),
-    supabaseAdmin.from("tasks").select("*").order("due_date").limit(300),
-    supabaseAdmin
-      .from("posts")
-      .select("*,likes(user_id)")
-      .order("created_at", { ascending: false })
-      .limit(100),
-    supabaseAdmin.from("messages").select("*").order("created_at", { ascending: false }).limit(100),
-    supabaseAdmin.rpc("team_summary"),
-    supabaseAdmin.from("team_tasks").select("*").order("created_at", { ascending: false }).limit(300),
+  const [results, phones] = await Promise.all([
+    Promise.all([
+      membersQuery,
+      supabaseAdmin
+        .from("matches")
+        .select("*,attendance(user_id,response,created_at)")
+        .order("starts_at", { ascending: false })
+        .limit(200),
+      supabaseAdmin
+        .from("transactions")
+        .select("*")
+        .order("occurred_at", { ascending: false })
+        .limit(500),
+      supabaseAdmin.from("tasks").select("*").order("due_date").limit(300),
+      supabaseAdmin
+        .from("posts")
+        .select("*,likes(user_id)")
+        .order("created_at", { ascending: false })
+        .limit(100),
+      supabaseAdmin.from("messages").select("*").order("created_at", { ascending: false }).limit(100),
+      supabaseAdmin.rpc("team_summary"),
+      supabaseAdmin.from("team_tasks").select("*").order("created_at", { ascending: false }).limit(300),
+    ]),
+    me.role === "admin"
+      ? supabaseAdmin.from("users").select("id,whatsapp_number").limit(300)
+      : Promise.resolve(null),
   ]);
   for (const r of results)
     if (r.error) throw new Error("اطلاعات تیم دریافت نشد. دوباره امتحان کن.");
@@ -76,8 +81,7 @@ export const getTeamState = createServerFn({ method: "GET" }).handler(async () =
     ...u,
     role: u.user_roles?.role ?? "member",
   }));
-  if (me.role === "admin") {
-    const phones = await supabaseAdmin.from("users").select("id,whatsapp_number").limit(300);
+  if (phones) {
     for (const m of memberRows) {
       const p = phones.data?.find((p) => p.id === m.id);
       if (p) m.whatsapp_number = p.whatsapp_number;
@@ -88,16 +92,10 @@ export const getTeamState = createServerFn({ method: "GET" }).handler(async () =
       [me.avatar_url, ...memberRows.map((m) => m.avatar_url)].filter((p): p is string => !!p),
     ),
   ];
-  if (avatarPaths.length) {
-    const { data: urls } = await supabaseAdmin.storage
-      .from("team-images")
-      .createSignedUrls(avatarPaths, 3600);
-    for (const m of [me, ...memberRows]) {
-      m.avatar_path = m.avatar_url;
-      m.avatar_url = urls?.find((u) => u.path === m.avatar_path)?.signedUrl ?? null;
-    }
-  } else me.avatar_path = null;
-  const postRows = await Promise.all(
+  const avatarUrlsPromise = avatarPaths.length
+    ? supabaseAdmin.storage.from("team-images").createSignedUrls(avatarPaths, 3600)
+    : Promise.resolve({ data: null });
+  const postRowsPromise = Promise.all(
     (posts?.data ?? []).map(async (p) => {
       let image_url: string | null = null;
       if (p.image_path) {
@@ -109,6 +107,13 @@ export const getTeamState = createServerFn({ method: "GET" }).handler(async () =
       return { ...p, image_url };
     }),
   );
+  const [{ data: urls }, postRows] = await Promise.all([avatarUrlsPromise, postRowsPromise]);
+  if (avatarPaths.length) {
+    for (const m of [me, ...memberRows]) {
+      m.avatar_path = m.avatar_url;
+      m.avatar_url = urls?.find((u) => u.path === m.avatar_path)?.signedUrl ?? null;
+    }
+  } else me.avatar_path = null;
   return {
     me,
     members: memberRows,
@@ -426,13 +431,15 @@ export const getAvatarUrl = createServerFn({ method: "POST" })
 export const getPublicRsvpData = createServerFn({ method: "GET" }).handler(async () => {
   const { supabaseAdmin, currentMember } = await import("./session.server");
   const now = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
-  const me = await currentMember();
-  const { data: matches } = await supabaseAdmin
-    .from("matches")
-    .select("id,title,starts_at,location,max_players,attendance(user_id,response,created_at)")
-    .gte("starts_at", now)
-    .order("starts_at", { ascending: true })
-    .limit(1);
+  const [me, { data: matches }] = await Promise.all([
+    currentMember(),
+    supabaseAdmin
+      .from("matches")
+      .select("id,title,starts_at,location,max_players,attendance(user_id,response,created_at)")
+      .gte("starts_at", now)
+      .order("starts_at", { ascending: true })
+      .limit(1),
+  ]);
   const match = matches?.[0] ?? null;
   const ids = match?.attendance.map((a) => a.user_id) ?? [];
   const { data: names } = ids.length
