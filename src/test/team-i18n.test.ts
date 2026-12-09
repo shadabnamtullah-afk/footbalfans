@@ -12,6 +12,14 @@ describe("team match title localization", () => {
     expect(localizeMatchTitle("  بازی هفتگی\n")).toBe("Wöchentliches Spiel");
   });
 
+  it("translates weekly titles containing zero-width non-joiners or repeated whitespace", () => {
+    setLang("de");
+
+    expect(localizeMatchTitle("بازی\u200c هفتگی")).toBe("Wöchentliches Spiel");
+    expect(localizeMatchTitle("بازی\u200cهفتگی")).toBe("Wöchentliches Spiel");
+    expect(localizeMatchTitle("عنوان بازی\t  هفتگی ویژه")).toBe("Wöchentliches Spiel");
+  });
+
   it("keeps custom titles unchanged", () => {
     setLang("de");
 

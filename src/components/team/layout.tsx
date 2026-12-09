@@ -273,7 +273,11 @@ export function TeamLayout() {
             ? { to: "/admin", fa: "مدیریت", de: "Admin", icon: ShieldCheck }
             : navItems[6],
         ].map((i) => (
-          <Link key={i.to} to={i.to} className={path === i.to ? "active" : ""}>
+          <Link
+            key={i.to}
+            to={i.to}
+            className={`transition-transform active:scale-95${path === i.to ? " active" : ""}`}
+          >
             <i.icon />
             {i.to === "/matches"
               ? t("بازی‌ها", "Spiele")

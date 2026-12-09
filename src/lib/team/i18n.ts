@@ -38,7 +38,10 @@ export function useLang() {
 /** Inline translation: t("فارسی", "Deutsch"). */
 export const tr = (fa: string, de: string) => (current === "de" ? de : fa);
 export function localizeMatchTitle(title: string) {
-  return title.trim() === "بازی هفتگی" ? tr("بازی هفتگی", "Wöchentliches Spiel") : title;
+  const normalizedTitle = title.replace(/\u200c/g, "").replace(/\s+/g, " ").trim();
+  return current === "de" && normalizedTitle.includes("بازی هفتگی")
+    ? "Wöchentliches Spiel"
+    : title;
 }
 export function useT() {
   const lang = useLang();
