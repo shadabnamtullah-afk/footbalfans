@@ -15,4 +15,9 @@ export default defineConfig({
     // nitro/vite builds from this
     server: { entry: "server" },
   },
+  vite: {
+    // Keeps chunk initialisation in import order so shared bundler helpers exist before use;
+    // without it the published server crashed with "__commonJSMin is not a function".
+    build: { rolldownOptions: { output: { strictExecutionOrder: true } } },
+  },
 });

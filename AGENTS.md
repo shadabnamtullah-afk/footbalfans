@@ -34,3 +34,5 @@ use the editor.
 - Keep roles in user_roles and credential hashes server-only; validate approval and role on every private operation, because client UI is not an authorization boundary.
 - Capacity is allocated in a locked database operation and derived in chronological order; this prevents simultaneous registrations exceeding available places.
 - Shared UI and domain rules live in focused team modules; route files provide page identity and metadata without duplicating feature logic.
+
+- Production build keeps rolldown strictExecutionOrder in vite.config.ts, because chunk cycles otherwise crash the published server at startup.
