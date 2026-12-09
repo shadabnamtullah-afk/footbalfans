@@ -63,7 +63,10 @@ export function MatchForm({
             .mutateAsync({
               action: "match",
               ...(match ? { id: match.id } : {}),
-              title: String(f.get("title")),
+              title:
+                match && String(f.get("title")) === localizeMatchTitle(match.title)
+                  ? match.title
+                  : String(f.get("title")),
               starts_at: berlinLocalToIso(String(f.get("date"))),
               location: String(f.get("location")),
               max_players: Number(f.get("max")),
@@ -77,7 +80,7 @@ export function MatchForm({
           <input
             aria-label={t("عنوان بازی", "Spielname")}
             name="title"
-            defaultValue={match?.title ?? t("بازی هفتگی", "Wöchentliches Spiel")}
+            defaultValue={localizeMatchTitle(match?.title ?? t("بازی هفتگی", "Wöchentliches Spiel"))}
             required
             maxLength={80}
           />
@@ -397,7 +400,7 @@ export function Dashboard() {
             <CalendarDays />
             {next ? t("قرار بعدی تیم", "Nächstes Teamspiel") : t("وقت یک بازی تازه است", "Zeit für ein neues Spiel")}
           </div>
-          <h2>{next ? next.title : t("بازی بعدی، شروع یک رفاقت", "Das nächste Spiel ist der Anfang einer Freundschaft")}</h2>
+          <h2>{next ? localizeMatchTitle(next.title) : t("بازی بعدی، شروع یک رفاقت", "Das nächste Spiel ist der Anfang einer Freundschaft")}</h2>
           {next ? (
             <>
               <div className="banner-details">

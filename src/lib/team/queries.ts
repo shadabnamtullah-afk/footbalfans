@@ -3,7 +3,7 @@ import { getTeamState, getTimers } from "./functions";
 export const teamOptions = queryOptions({
   queryKey: ["team"],
   queryFn: () => getTeamState(),
-  staleTime: 10_000,
+  staleTime: 60_000,
   refetchInterval: 20_000,
   retry: 1,
 });
