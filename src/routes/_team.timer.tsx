@@ -146,7 +146,7 @@ function TimerPage() {
   });
 
   const cmd = useMutation({
-    mutationFn: timerCommand,
+    mutationFn: (data: Parameters<typeof timerCommand>[0]["data"]) => timerCommand({ data }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["live-timers"] }),
   });
 
