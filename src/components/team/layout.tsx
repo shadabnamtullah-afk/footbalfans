@@ -83,7 +83,10 @@ export function TeamLayout() {
     let timer: ReturnType<typeof setTimeout> | undefined;
     events.onmessage = () => {
       if (timer) clearTimeout(timer);
-      timer = setTimeout(() => qc.invalidateQueries({ queryKey: ["team"] }), 350);
+      timer = setTimeout(() => {
+        qc.invalidateQueries({ queryKey: ["team"] });
+        qc.invalidateQueries({ queryKey: ["live-timers"] });
+      }, 350);
     };
     return () => {
       events.close();
@@ -211,7 +214,7 @@ export function TeamLayout() {
               <button
                 onClick={() => setShowIosGuide(false)}
                 className="absolute top-3 end-3 rounded-lg p-1.5 text-muted-foreground hover:bg-muted"
-                aria-label="Close"
+                aria-label={t("بستن", "Schließen")}
               >
                 <X size={18} />
               </button>

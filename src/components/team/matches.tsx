@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { teamOptions } from "@/lib/team/queries";
+import { tr, useT } from "@/lib/team/i18n";
 import { roster, fa, money, dateFa, timeFa, dayNum, monthName, berlinLocalToIso, isoToBerlinLocal, type Match, type Member } from "@/lib/team/rules";
 import court from "@/assets/futsal-court.jpg.asset.json";
 import {
@@ -33,6 +34,14 @@ import {
   ActionError,
   SaveButton,
 } from "./shared";
+const positionLabel = (position: string, t: (fa: string, de: string) => string) =>
+  t(
+    position,
+    ({ بازیکن: "Spieler", دروازه‌بان: "Torwart", مدافع: "Verteidiger", مهاجم: "Stürmer" } as Record<
+      string,
+      string
+    >)[position] ?? position,
+  );
 export function MatchForm({
   open,
   onClose,
@@ -43,8 +52,9 @@ export function MatchForm({
   match?: Match | undefined;
 }) {
   const action = useAction();
+  const t = useT();
   return (
-    <Modal open={open} onClose={onClose} title={match ? "ویرایش بازی" : "بازی تازه"}>
+    <Modal open={open} onClose={onClose} title={match ? t("ویرایش بازی", "Spiel bearbeiten") : t("بازی تازه", "Neues Spiel")}>
       <form
         onSubmit={async (e) => {
           e.preventDefault();
@@ -63,18 +73,18 @@ export function MatchForm({
             .catch(() => {});
         }}
       >
-        <Field label="عنوان بازی">
+        <Field label={t("عنوان بازی", "Spielname")}>
           <input
-            aria-label="عنوان بازی"
+            aria-label={t("عنوان بازی", "Spielname")}
             name="title"
-            defaultValue={match?.title ?? "بازی هفتگی"}
+            defaultValue={match?.title ?? t("بازی هفتگی", "Wöchentliches Spiel")}
             required
             maxLength={80}
           />
         </Field>
-        <Field label="تاریخ و ساعت">
+        <Field label={t("تاریخ و ساعت", "Datum und Uhrzeit")}>
           <input
-            aria-label="تاریخ و ساعت"
+            aria-label={t("تاریخ و ساعت", "Datum und Uhrzeit")}
             type="datetime-local"
             name="date"
             dir="ltr"
@@ -82,9 +92,9 @@ export function MatchForm({
             required
           />
         </Field>
-        <Field label="نام سالن">
+        <Field label={t("نام سالن", "Hallenname")}>
           <input
-            aria-label="نام سالن"
+            aria-label={t("نام سالن", "Hallenname")}
             name="location"
             defaultValue={match?.location}
             required
@@ -92,9 +102,9 @@ export function MatchForm({
           />
         </Field>
         <div className="form-grid">
-          <Field label="ظرفیت بازیکنان">
+          <Field label={t("ظرفیت بازیکنان", "Spielerkapazität")}>
             <input
-              aria-label="ظرفیت بازیکنان"
+              aria-label={t("ظرفیت بازیکنان", "Spielerkapazität")}
               type="number"
               name="max"
               min={2}
@@ -103,9 +113,9 @@ export function MatchForm({
               required
             />
           </Field>
-          <Field label="هزینه هر نفر (€)">
+          <Field label={t("هزینه هر نفر (€)", "Kosten pro Person (€)")}>
             <input
-              aria-label="هزینه هر نفر"
+              aria-label={t("هزینه هر نفر", "Kosten pro Person")}
               type="number"
               name="cost"
               min={0}
@@ -115,7 +125,7 @@ export function MatchForm({
           </Field>
         </div>
         <ActionError error={action.error} />
-        <SaveButton pending={action.isPending} label={match ? "ذخیره بازی" : "ایجاد بازی"} />
+        <SaveButton pending={action.isPending} label={match ? t("ذخیره بازی", "Spiel speichern") : t("ایجاد بازی", "Spiel erstellen")} />
       </form>
     </Modal>
   );
@@ -123,6 +133,7 @@ export function MatchForm({
 export function RsvpButtons({ match }: { match: Match }) {
   const { data } = useSuspenseQuery(teamOptions);
   const action = useAction();
+  const t = useT();
   const response = match.attendance.find((a) => a.user_id === data.me.id)?.response;
   const ended = new Date(match.starts_at) <= new Date();
   return (
@@ -139,7 +150,7 @@ export function RsvpButtons({ match }: { match: Match }) {
           onClick={() => action.mutate({ action: "rsvp", matchId: match.id, response: "in" })}
         >
           <Check />
-          {response === "in" ? "حاضر هستی" : "حاضر هستم"}
+          {response === "in" ? t("حاضر هستی", "Du bist angemeldet") : t("حاضر هستم", "Ich bin dabei")}
         </Button>
         <Button
           variant="secondary"
@@ -152,7 +163,7 @@ export function RsvpButtons({ match }: { match: Match }) {
           onClick={() => action.mutate({ action: "rsvp", matchId: match.id, response: "out" })}
         >
           <X />
-          غایب هستم
+          {t("غایب هستم", "Ich bin nicht dabei")}
         </Button>
       </div>
       <ActionError error={action.error} />
@@ -164,24 +175,25 @@ function shareMatch(match: Match, members: Member[]) {
   const r = roster(match);
   const names = r.players
     .map(
-      (p, i) => `${fa(i + 1)}. ${members.find((m) => m.id === p.user_id)?.full_name ?? "عضو تیم"}`,
+      (p, i) => `${fa(i + 1)}. ${members.find((m) => m.id === p.user_id)?.full_name ?? tr("عضو تیم", "Teammitglied")}`,
     )
     .join("\n");
   const waiting = r.waitlist
-    .map((p) => members.find((m) => m.id === p.user_id)?.full_name ?? "عضو تیم")
+    .map((p) => members.find((m) => m.id === p.user_id)?.full_name ?? tr("عضو تیم", "Teammitglied"))
     .join("، ");
-  const text = `⚽ Footballfans\n${match.title}\n📅 ${dateFa(match.starts_at, true)} · ${timeFa(match.starts_at)}\n📍 ${match.location}\n💰 ${money(match.cost)}\n\nبازیکنان حاضر:\n${names || "هنوز کسی ثبت‌نام نکرده"}\n${waiting ? `\nلیست انتظار: ${waiting}` : ""}\n${fa(r.remaining)} جای خالی`;
+  const text = `⚽ Footballfans\n${match.title}\n📅 ${dateFa(match.starts_at, true)} · ${timeFa(match.starts_at)}\n📍 ${match.location}\n💰 ${money(match.cost)}\n\n${tr("بازیکنان حاضر:", "Angemeldete Spieler:")}\n${names || tr("هنوز کسی ثبت‌نام نکرده", "Noch keine Anmeldungen")}\n${waiting ? `\n${tr("لیست انتظار:", "Warteliste:")} ${waiting}` : ""}\n${fa(r.remaining)} ${tr("جای خالی", "freie Plätze")}`;
   window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
 }
 function shareRsvpLink(match?: Match) {
   const rsvpUrl = `${window.location.origin}/rsvp`;
   const text = match
-    ? `⚽ Footballfans - اعلام حضور سریع\n${match.title}\n📅 ${dateFa(match.starts_at, true)} · ${timeFa(match.starts_at)}\n📍 ${match.location}\n\nبرای ثبت حضور یا غیاب، روی لینک زیر بزنید و اسم خودتان را انتخاب کنید:\n${rsvpUrl}`
-    : `⚽ Footballfans - اعلام حضور سریع در بازی هفتگی\n\nبرای ثبت حضور یا غیاب، روی لینک زیر بزنید و اسم خودتان را انتخاب کنید:\n${rsvpUrl}`;
+    ? `⚽ Footballfans - ${tr("اعلام حضور سریع", "Schnelle Anmeldung")}\n${match.title}\n📅 ${dateFa(match.starts_at, true)} · ${timeFa(match.starts_at)}\n📍 ${match.location}\n\n${tr("برای ثبت حضور یا غیاب، روی لینک زیر بزنید و اسم خودتان را انتخاب کنید:", "Melde dich über den folgenden Link an oder ab und wähle deinen Namen aus:")}\n${rsvpUrl}`
+    : `⚽ Footballfans - ${tr("اعلام حضور سریع در بازی هفتگی", "Schnelle Anmeldung zum Wochenspiel")}\n\n${tr("برای ثبت حضور یا غیاب، روی لینک زیر بزنید و اسم خودتان را انتخاب کنید:", "Melde dich über den folgenden Link an oder ab und wähle deinen Namen aus:")}\n${rsvpUrl}`;
   window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
 }
 export function MatchesPage() {
   const { data } = useSuspenseQuery(teamOptions);
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Match>();
   const [tab, setTab] = useState("upcoming");
@@ -199,13 +211,13 @@ export function MatchesPage() {
     );
   return (
     <>
-      <Heading title="بازی‌های هفتگی" subtitle="قرار این هفته‌مان را از دست نده!">
+      <Heading title={t("بازی‌های هفتگی", "Wöchentliche Spiele")} subtitle={t("قرار این هفته‌مان را از دست نده!", "Verpasse unser Spiel diese Woche nicht!")}>
         <div className="flex flex-wrap items-center gap-2">
           {data.me.role === "admin" && (
             <>
               <Button variant="outline" onClick={() => shareRsvpLink(upcomingMatches[0])}>
                 <Send />
-                ارسال لینک رای‌گیری
+                {t("ارسال لینک رای‌گیری", "Anmeldelink senden")}
               </Button>
               <Button
                 onClick={() => {
@@ -214,7 +226,7 @@ export function MatchesPage() {
                 }}
               >
                 <Plus />
-                بازی تازه
+                {t("بازی تازه", "Neues Spiel")}
               </Button>
             </>
           )}
@@ -226,14 +238,14 @@ export function MatchesPage() {
           className={tab === "upcoming" ? "active" : ""}
           onClick={() => setTab("upcoming")}
         >
-          بازی‌های پیش رو
+          {t("بازی‌های پیش رو", "Bevorstehende Spiele")}
         </Button>
         <Button
           variant="ghost"
           className={tab === "past" ? "active" : ""}
           onClick={() => setTab("past")}
         >
-          بازی‌های گذشته
+          {t("بازی‌های گذشته", "Vergangene Spiele")}
         </Button>
       </div>
       <div className="match-list">
@@ -272,8 +284,8 @@ export function MatchesPage() {
                   <Button
                     variant="ghost"
                     size="icon"
-                    title="ویرایش بازی"
-                    aria-label="ویرایش بازی"
+                    title={t("ویرایش بازی", "Spiel bearbeiten")}
+                    aria-label={t("ویرایش بازی", "Spiel bearbeiten")}
                     onClick={() => {
                       setEditing(match);
                       setOpen(true);
@@ -286,10 +298,10 @@ export function MatchesPage() {
               <div className="match-card-roster">
                 <div className="roster-title">
                   <span>
-                    بازیکنان حاضر · {fa(r.players.length)} از {fa(match.max_players)} نفر
+                    {t("بازیکنان حاضر", "Angemeldete Spieler")} · {fa(r.players.length)} {t("از", "von")} {fa(match.max_players)} {t("نفر", "Plätzen")}
                   </span>
                   <span className="income">
-                    {r.remaining ? `${fa(r.remaining)} جای خالی` : "ظرفیت تکمیل"}
+                    {r.remaining ? `${fa(r.remaining)} ${t("جای خالی", "freie Plätze")}` : t("ظرفیت تکمیل", "Ausgebucht")}
                   </span>
                 </div>
                 <div className="roster-players">
@@ -303,12 +315,12 @@ export function MatchesPage() {
                     );
                   })}
                   {!r.players.length && (
-                    <span className="text-muted-foreground text-xs">اولین نفرِ این بازی باش!</span>
+                    <span className="text-muted-foreground text-xs">{t("اولین نفرِ این بازی باش!", "Melde dich als Erste:r an!")}</span>
                   )}
                 </div>
                 {r.waitlist.length > 0 && (
                   <div className="section-space">
-                    <div className="roster-title">لیست انتظار · {fa(r.waitlist.length)} نفر</div>
+                    <div className="roster-title">{t("لیست انتظار", "Warteliste")} · {fa(r.waitlist.length)}</div>
                     <div className="roster-players">
                       {r.waitlist.map((p) => (
                         <span className="player-pill" key={p.user_id}>
@@ -325,12 +337,12 @@ export function MatchesPage() {
                   {isUpcoming && (
                     <Button variant="outline" onClick={() => shareRsvpLink(match)}>
                       <Send />
-                      لینک رای‌گیری
+                      {t("لینک رای‌گیری", "Anmeldelink")}
                     </Button>
                   )}
                   <Button variant="ghost" onClick={() => shareMatch(match, data.members)}>
                     <Share2 />
-                    ارسال لیست در واتساپ
+                    {t("ارسال لیست در واتساپ", "Liste per WhatsApp senden")}
                   </Button>
                 </div>
               </div>
@@ -342,8 +354,8 @@ export function MatchesPage() {
             <Empty
               text={
                 tab === "upcoming"
-                  ? "هنوز بازی جدیدی برنامه‌ریزی نشده است."
-                  : "هنوز بازی‌ای برگزار نشده است."
+                  ? t("هنوز بازی جدیدی برنامه‌ریزی نشده است.", "Es wurde noch kein neues Spiel geplant.")
+                  : t("هنوز بازی‌ای برگزار نشده است.", "Bisher hat noch kein Spiel stattgefunden.")
               }
               icon={<CalendarDays />}
             />
@@ -356,6 +368,8 @@ export function MatchesPage() {
 }
 export function Dashboard() {
   const { data } = useSuspenseQuery(teamOptions);
+  const t = useT();
+  const taskAction = useAction();
   const [open, setOpen] = useState(false);
   const next = data.matches
     .filter((m) => new Date(m.starts_at) > new Date())
@@ -364,26 +378,26 @@ export function Dashboard() {
   const stats = [...data.summary.stats].sort((a, b) => b.games - a.games);
   const my = data.summary.stats.find((s) => s.id === data.me.id);
   const announcements = data.posts.filter((p) => p.kind === "announcement").slice(0, 2);
-  const tasks = data.tasks.filter((t) => !t.completed).slice(0, 3);
+  const tasks = data.teamTasks.filter((task) => task.status !== "done").slice(0, 3);
   return (
     <>
       <Heading
-        title={`سلام ${data.me.full_name.split(" ")[0]}، خوش اومدی!`}
-        subtitle="یک هفته تازه، یک بازی خوب، کنار هم‌تیمی‌ها."
+        title={t("سلام", "Hallo") + ` ${data.me.full_name.split(" ")[0]}${t("، خوش اومدی!", ", willkommen!")}`}
+        subtitle={t("یک هفته تازه، یک بازی خوب، کنار هم‌تیمی‌ها.", "Eine neue Woche, ein gutes Spiel mit dem Team.")}
       >
         <span className="tag">
           <span className="live-dot" />
-          تیم ما، همیشه آماده
+          {t("تیم ما، همیشه آماده", "Unser Team ist immer bereit")}
         </span>
       </Heading>
       <section className="match-banner">
-        <img src={court.url} alt="زمین فوتسال و توپ آماده بازی" />
+        <img src={court.url} alt={t("زمین فوتسال و توپ آماده بازی", "Futsalplatz mit bereitliegendem Ball")} />
         <div className="banner-content">
           <div className="eyebrow">
             <CalendarDays />
-            {next ? "قرار بعدی تیم" : "وقت یک بازی تازه است"}
+            {next ? t("قرار بعدی تیم", "Nächstes Teamspiel") : t("وقت یک بازی تازه است", "Zeit für ein neues Spiel")}
           </div>
-          <h2>{next ? next.title : "بازی بعدی، شروع یک رفاقت"}</h2>
+          <h2>{next ? next.title : t("بازی بعدی، شروع یک رفاقت", "Das nächste Spiel ist der Anfang einer Freundschaft")}</h2>
           {next ? (
             <>
               <div className="banner-details">
@@ -407,22 +421,22 @@ export function Dashboard() {
                     <Avatar key={p.user_id} member={data.members.find((m) => m.id === p.user_id)} />
                   ))}
                 </div>
-                <span className="banner-chip">{fa(r?.players.length ?? 0)} هم‌تیمی آماده‌اند</span>
+                <span className="banner-chip">{fa(r?.players.length ?? 0)} {t("هم‌تیمی آماده‌اند", "Teammitglieder sind dabei")}</span>
               </div>
             </>
           ) : (
             <>
-              <p className="banner-empty">زمین منتظر ماست. قرار بعدی تیم را با هم می‌سازیم.</p>
+              <p className="banner-empty">{t("زمین منتظر ماست. قرار بعدی تیم را با هم می‌سازیم.", "Der Platz wartet auf uns. Gemeinsam planen wir das nächste Spiel.")}</p>
               <div className="banner-bottom">
                 {data.me.role === "admin" ? (
                   <Button onClick={() => setOpen(true)}>
                     <Plus />
-                    برنامه‌ریزی بازی
+                    {t("برنامه‌ریزی بازی", "Spiel planen")}
                   </Button>
                 ) : (
                   <Button asChild>
                     <Link to="/matches">
-                      بازی‌های تیم
+                      {t("بازی‌های تیم", "Teamspiele")}
                       <ArrowLeft />
                     </Link>
                   </Button>
@@ -435,12 +449,12 @@ export function Dashboard() {
       <div className="overview-grid">
         <div className="stat-card">
           <div>
-            <p className="stat-label">اعضای تیم</p>
+            <p className="stat-label">{t("اعضای تیم", "Teammitglieder")}</p>
             <div className="stat-value">
               {fa(data.members.filter((m) => m.status === "approved").length)}
-              <small>نفر</small>
+              <small>{t("نفر", "Personen")}</small>
             </div>
-            <div className="stat-sub">هم‌تیمی‌های تاییدشده</div>
+            <div className="stat-sub">{t("هم‌تیمی‌های تاییدشده", "Bestätigte Teammitglieder")}</div>
           </div>
           <div className="stat-icon">
             <Users />
@@ -448,12 +462,12 @@ export function Dashboard() {
         </div>
         <div className="stat-card">
           <div>
-            <p className="stat-label">حاضری شما</p>
+            <p className="stat-label">{t("حاضری شما", "Deine Teilnahmen")}</p>
             <div className="stat-value">
               {fa(my?.games ?? 0)}
-              <small>بازی</small>
+              <small>{t("بازی", "Spiele")}</small>
             </div>
-            <div className="stat-sub">از {fa(data.summary.past_matches)} بازی برگزارشده</div>
+            <div className="stat-sub">{t("از", "von")} {fa(data.summary.past_matches)} {t("بازی برگزارشده", "gespielten Spielen")}</div>
           </div>
           <div className="stat-icon">
             <Trophy />
@@ -461,12 +475,12 @@ export function Dashboard() {
         </div>
         <div className="stat-card">
           <div>
-            <p className="stat-label">موجودی صندوق</p>
+            <p className="stat-label">{t("موجودی صندوق", "Kassenstand")}</p>
             <div className="stat-value">
               {fa(data.summary.balance)}
               <small>€</small>
             </div>
-            <div className="stat-sub">شفاف، برای همه تیم</div>
+            <div className="stat-sub">{t("شفاف، برای همه تیم", "Transparent für das ganze Team")}</div>
           </div>
           <div className="stat-icon">
             <Wallet />
@@ -474,12 +488,12 @@ export function Dashboard() {
         </div>
         <div className="stat-card">
           <div>
-            <p className="stat-label">کارهای شما</p>
+            <p className="stat-label">{t("کارهای شما", "Deine Aufgaben")}</p>
             <div className="stat-value">
-              {fa(data.tasks.filter((t) => t.user_id === data.me.id && !t.completed).length)}
-              <small>کار</small>
+              {fa(data.teamTasks.filter((task) => task.assignee_ids.includes(data.me.id) && task.status !== "done").length)}
+              <small>{t("کار", "Aufgaben")}</small>
             </div>
-            <div className="stat-sub">مسئولیت‌های پیش رو</div>
+            <div className="stat-sub">{t("مسئولیت‌های پیش رو", "Anstehende Aufgaben")}</div>
           </div>
           <div className="stat-icon">
             <ClipboardList />
@@ -488,11 +502,11 @@ export function Dashboard() {
       </div>
       <div className="dashboard-columns">
         <div>
-          <Section title="خبرهای رختکن" to="/wall">
+          <Section title={t("خبرهای رختکن", "Neuigkeiten aus der Kabine")} to="/wall">
             {announcements.length ? (
               announcements.map((p) => (
                 <article className="announcement" key={p.id}>
-                  <h3>اطلاعیه تیم</h3>
+                  <h3>{t("اطلاعیه تیم", "Teammitteilung")}</h3>
                   <p>{p.body}</p>
                   <small>
                     {dateFa(p.created_at)} ·{" "}
@@ -502,36 +516,56 @@ export function Dashboard() {
               ))
             ) : (
               <div className="panel">
-                <Empty text="خبر تازه‌ای نیست؛ همه‌چیز برای بازی آماده است." />
+                <Empty text={t("خبر تازه‌ای نیست؛ همه‌چیز برای بازی آماده است.", "Keine Neuigkeiten – alles ist bereit fürs Spiel.")} />
               </div>
             )}
           </Section>
           <div className="section-space">
-            <Section title="تقسیم کارهای تیم" to="/tasks">
+            <Section title={t("تقسیم کارهای تیم", "Teamaufgaben")} to="/tasks">
+              <ActionError error={taskAction.error} />
               <div className="panel">
                 {tasks.length ? (
-                  tasks.map((t) => (
-                    <div className="list-row" key={t.id}>
+                  tasks.map((task) => (
+                    <div className="list-row" key={task.id}>
                       <span className="task-check" />
                       <div className="list-row-body">
-                        <strong>{t.title}</strong>
+                        <strong>{task.title}</strong>
                         <small>
-                          {data.members.find((m) => m.id === t.user_id)?.full_name} ·{" "}
-                          {dateFa(t.due_date)}
+                          {task.assignee_ids
+                            .map((id) => data.members.find((member) => member.id === id)?.full_name)
+                            .filter(Boolean)
+                            .join(", ") || t("عضو نامشخص", "Unbekanntes Mitglied")}
                         </small>
                       </div>
-                      <span className="tag muted">در انتظار انجام</span>
+                      <span className="tag muted">{t("در انتظار انجام", "Ausstehend")}</span>
+                      {(task.assignee_ids.includes(data.me.id) || data.me.role === "admin") && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={taskAction.isPending}
+                          onClick={() =>
+                            taskAction.mutate({
+                              action: "teamTaskStatus",
+                              id: task.id,
+                              status: "done",
+                            })
+                          }
+                        >
+                          <Check />
+                          {t("انجام دادم", "Erledigt")}
+                        </Button>
+                      )}
                     </div>
                   ))
                 ) : (
-                  <Empty text="هنوز مسئولیتی تعیین نشده است." icon={<ClipboardList />} />
+                  <Empty text={t("هنوز مسئولیتی تعیین نشده است.", "Es wurden noch keine Aufgaben zugewiesen.")} icon={<ClipboardList />} />
                 )}
               </div>
             </Section>
           </div>
         </div>
         <div>
-          <Section title="هم‌تیمی‌های همیشه حاضر" to="/leaderboard">
+          <Section title={t("هم‌تیمی‌های همیشه حاضر", "Die treuesten Teammitglieder")} to="/leaderboard">
             <div className="panel">
               {stats.length ? (
                 stats.slice(0, 4).map((s, i) => (
@@ -542,21 +576,21 @@ export function Dashboard() {
                     <Avatar member={data.members.find((m) => m.id === s.id)} />
                     <div className="list-row-body">
                       <strong>{data.members.find((m) => m.id === s.id)?.full_name}</strong>
-                      <small>{data.members.find((m) => m.id === s.id)?.position}</small>
+                      <small>{positionLabel(data.members.find((m) => m.id === s.id)?.position ?? "", t)}</small>
                     </div>
                     <div className="row-value">
                       {fa(s.games)}
-                      <small>بازی</small>
+                      <small>{t("بازی", "Spiele")}</small>
                     </div>
                   </div>
                 ))
               ) : (
-                <Empty text="اولین بازی، شروع جدول حاضری است." icon={<Trophy />} />
+                <Empty text={t("اولین بازی، شروع جدول حاضری است.", "Mit dem ersten Spiel beginnt die Teilnahmetabelle.")} icon={<Trophy />} />
               )}
             </div>
           </Section>
           <div className="section-space">
-            <Section title="آخرین گردش صندوق" to="/budget">
+            <Section title={t("آخرین گردش صندوق", "Letzte Kassenbewegungen")} to="/budget">
               <div className="panel">
                 {data.transactions.slice(0, 3).map((t) => (
                   <div className="list-row" key={t.id}>
@@ -575,7 +609,7 @@ export function Dashboard() {
                   </div>
                 ))}
                 {!data.transactions.length && (
-                  <Empty text="اولین پرداخت تیم اینجا ثبت می‌شود." icon={<Wallet />} />
+                  <Empty text={t("اولین پرداخت تیم اینجا ثبت می‌شود.", "Die erste Teamzahlung wird hier angezeigt.")} icon={<Wallet />} />
                 )}
               </div>
             </Section>
@@ -588,10 +622,11 @@ export function Dashboard() {
 }
 export function LeaderboardPage() {
   const { data } = useSuspenseQuery(teamOptions);
+  const t = useT();
   const ranked = [...data.summary.stats].sort((a, b) => b.games - a.games);
   return (
     <>
-      <Heading title="جدول بیشترین حاضری" subtitle="رفاقت یعنی همیشه پای تیم بودن." />
+      <Heading title={t("جدول بیشترین حاضری", "Teilnahme-Rangliste")} subtitle={t("رفاقت یعنی همیشه پای تیم بودن.", "Teamgeist heißt, immer für das Team da zu sein.")} />
       <div className="leaderboard-top">
         {ranked.slice(0, 3).map((s, i) => (
           <div className="podium" key={s.id}>
@@ -600,9 +635,9 @@ export function LeaderboardPage() {
               <Avatar large member={data.members.find((m) => m.id === s.id)} />
             </div>
             <strong>{data.members.find((m) => m.id === s.id)?.full_name}</strong>
-            <small>رتبه {fa(i + 1)}</small>
+            <small>{t("رتبه", "Platz")} {fa(i + 1)}</small>
             <p>
-              {fa(s.games)} <small>بازی</small>
+              {fa(s.games)} <small>{t("بازی", "Spiele")}</small>
             </p>
           </div>
         ))}
@@ -614,7 +649,7 @@ export function LeaderboardPage() {
             <Avatar member={data.members.find((m) => m.id === s.id)} />
             <div className="list-row-body">
               <strong>{data.members.find((m) => m.id === s.id)?.full_name}</strong>
-              <small>{data.members.find((m) => m.id === s.id)?.position}</small>
+              <small>{positionLabel(data.members.find((m) => m.id === s.id)?.position ?? "", t)}</small>
             </div>
             <span className="tag">
               {fa(
@@ -622,12 +657,12 @@ export function LeaderboardPage() {
                   ? Math.round((s.games / data.summary.past_matches) * 100)
                   : 0,
               )}
-              ٪ حاضری
+              % {t("حاضری", "Teilnahme")}
             </span>
-            <span className="row-value">{fa(s.games)} بازی</span>
+            <span className="row-value">{fa(s.games)} {t("بازی", "Spiele")}</span>
           </div>
         ))}
-        {!ranked.length && <Empty text="بعد از اولین بازی، جدول حاضری شکل می‌گیرد." />}
+        {!ranked.length && <Empty text={t("بعد از اولین بازی، جدول حاضری شکل می‌گیرد.", "Nach dem ersten Spiel wird die Teilnahmetabelle angezeigt.")} />}
       </div>
     </>
   );

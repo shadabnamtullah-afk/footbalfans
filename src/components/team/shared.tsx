@@ -24,8 +24,10 @@ import {
   teamAction,
 } from "@/lib/team/functions";
 import { authSchema, TEAM_NAME, type Member } from "@/lib/team/rules";
+import { localizeError, useLang, useT } from "@/lib/team/i18n";
 import court from "@/assets/futsal-court.jpg.asset.json";
 export function Brand() {
+  const t = useT();
   return (
     <div className="brand">
       <div className="brand-mark">
@@ -35,7 +37,7 @@ export function Brand() {
         <div className="brand-name" dir="ltr">
           {TEAM_NAME}
         </div>
-        <small>یک تیم، یک هدف</small>
+        <small>{t("یک تیم، یک هدف", "Ein Team, ein Ziel")}</small>
       </div>
     </div>
   );
@@ -95,13 +97,14 @@ export function Section({
   link?: string;
   to?: "/matches" | "/leaderboard" | "/budget" | "/tasks" | "/wall";
 }) {
+  const t = useT();
   return (
     <section>
       <div className="section-heading">
         <h2>{title}</h2>
         {to && (
           <Link to={to} className="section-link">
-            {link ?? "مشاهده همه"}
+            {link ?? t("مشاهده همه", "Alle anzeigen")}
             <ArrowLeft />
           </Link>
         )}
@@ -140,6 +143,7 @@ export function Modal({
   title: string;
   children: ReactNode;
 }) {
+  const t = useT();
   return (
     <Dialog.Root
       open={open}
@@ -152,7 +156,7 @@ export function Modal({
         <Dialog.Content className="dialog-content" aria-describedby={undefined}>
           <div className="dialog-heading">
             <Dialog.Title>{title}</Dialog.Title>
-            <Button variant="ghost" size="icon" onClick={onClose} aria-label="بستن">
+            <Button variant="ghost" size="icon" onClick={onClose} aria-label={t("بستن", "Schließen")}>
               <X />
             </Button>
           </div>
@@ -170,9 +174,11 @@ export function useAction() {
   });
 }
 export function ActionError({ error }: { error: Error | null }) {
+  useLang();
+  const message = localizeError(error);
   return error ? (
     <div className="form-error" role="alert">
-      {error.message}
+      {message}
     </div>
   ) : null;
 }
@@ -183,10 +189,11 @@ export function SaveButton({
   pending: boolean;
   label?: string;
 }) {
+  const t = useT();
   return (
     <Button className="submit" type="submit" disabled={pending}>
       {pending ? <Loader2 className="spinner" /> : <Check />}
-      {label}
+      {label === "ذخیره تغییرات" ? t(label, "Änderungen speichern") : label}
     </Button>
   );
 }
@@ -372,16 +379,17 @@ export function AuthPage({ initialMember }: { initialMember: Member | null }) {
   );
 }
 export function UploadField({ onUpload }: { onUpload: (path: string, preview: string) => void }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState("");
   const [error, setError] = useState("");
   return (
     <div className="upload-area">
-      {preview && <img src={preview} alt="عکس انتخاب‌شده" />}
+      {preview && <img src={preview} alt={t("عکس انتخاب‌شده", "Ausgewähltes Foto")} />}
       <Button variant="outline" asChild disabled={busy}>
         <label>
           <Upload />
-          {busy ? "در حال بارگذاری…" : "انتخاب عکس"}
+          {busy ? t("در حال بارگذاری…", "Wird hochgeladen…") : t("انتخاب عکس", "Foto auswählen")}
           <input
             aria-label="انتخاب عکس"
             type="file"
@@ -392,14 +400,14 @@ export function UploadField({ onUpload }: { onUpload: (path: string, preview: st
               const file = e.target.files?.[0];
               if (!file) return;
               if (file.size > 8 * 1024 * 1024) {
-                setError("حجم عکس باید کمتر از ۸ مگابایت باشد.");
+                setError(t("حجم عکس باید کمتر از ۸ مگابایت باشد.", "Das Foto darf höchstens 8 MB groß sein."));
                 return;
               }
               setBusy(true);
               setError("");
               try {
                 if (!["image/jpeg", "image/png", "image/webp"].includes(file.type))
-                  throw new Error("عکس باید JPG، PNG یا WebP باشد.");
+                  throw new Error(t("عکس باید JPG، PNG یا WebP باشد.", "Das Foto muss im Format JPG, PNG oder WebP vorliegen."));
                 const upload = await getUploadUrl({
                   data: {
                     type: file.type as "image/jpeg" | "image/png" | "image/webp",
@@ -411,12 +419,12 @@ export function UploadField({ onUpload }: { onUpload: (path: string, preview: st
                   headers: { "Content-Type": file.type },
                   body: file,
                 });
-                if (!result.ok) throw new Error("عکس بارگذاری نشد.");
+                if (!result.ok) throw new Error(t("عکس بارگذاری نشد.", "Das Foto konnte nicht hochgeladen werden."));
                 const blob = URL.createObjectURL(file);
                 setPreview(blob);
                 onUpload(upload.path, blob);
               } catch (e) {
-                setError(e instanceof Error ? e.message : "بارگذاری انجام نشد.");
+                setError(e instanceof Error ? e.message : t("بارگذاری انجام نشد.", "Der Upload ist fehlgeschlagen."));
               } finally {
                 setBusy(false);
               }
@@ -424,7 +432,7 @@ export function UploadField({ onUpload }: { onUpload: (path: string, preview: st
           />
         </label>
       </Button>
-      <span>{error || "JPG، PNG یا WebP · حداکثر ۸ مگابایت"}</span>
+      <span>{error || t("JPG، PNG یا WebP · حداکثر ۸ مگابایت", "JPG, PNG oder WebP · maximal 8 MB")}</span>
     </div>
   );
 }
