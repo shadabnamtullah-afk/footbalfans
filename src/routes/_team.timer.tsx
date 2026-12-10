@@ -382,6 +382,24 @@ function TimerPage() {
   const scorers = topScorers(state);
   // Last 3 distinct scorers from the current game's goals, most recent first.
   const recentScorerIds = [...new Set([...state.goals].reverse().map((g) => g.userId))].slice(0, 3);
+
+  // Scorer list: players attending today's match first, then the rest.
+  // Falls back to all approved members when nobody RSVP'd "in" today.
+  // NOTE: this block must stay above `filteredMembers` — it declares
+  // `scorerMembers`, which `filteredMembers` reads (TDZ crash if reversed).
+  const todaysMatches = teamData.matches.filter(
+    (m) => new Date(m.starts_at).toDateString() === new Date().toDateString(),
+  );
+  const presentIds = new Set(
+    todaysMatches.flatMap((m) => roster(m).players.map((p) => p.user_id)),
+  );
+  const scorerMembers = presentIds.size
+    ? [
+        ...approvedMembers.filter((m) => presentIds.has(m.id)),
+        ...approvedMembers.filter((m) => !presentIds.has(m.id)),
+      ]
+    : approvedMembers;
+  const guestList = guests.filter((g) => !goalSearch.trim() || g.name.includes(goalSearch.trim()));
   const filteredMembers = goalSearch.trim()
     ? scorerMembers.filter((m) => m.full_name.includes(goalSearch.trim()))
     : scorerMembers;
@@ -400,22 +418,6 @@ function TimerPage() {
     Object.values(guestGoals)
       .filter((g) => g.team === state.teamB)
       .reduce((n, g) => n + g.count, 0);
-
-  // Scorer list: players attending today's match first, then the rest.
-  // Falls back to all approved members when nobody RSVP'd "in" today.
-  const todaysMatches = teamData.matches.filter(
-    (m) => new Date(m.starts_at).toDateString() === new Date().toDateString(),
-  );
-  const presentIds = new Set(
-    todaysMatches.flatMap((m) => roster(m).players.map((p) => p.user_id)),
-  );
-  const scorerMembers = presentIds.size
-    ? [
-        ...approvedMembers.filter((m) => presentIds.has(m.id)),
-        ...approvedMembers.filter((m) => !presentIds.has(m.id)),
-      ]
-    : approvedMembers;
-  const guestList = guests.filter((g) => !goalSearch.trim() || g.name.includes(goalSearch.trim()));
 
   const handleShareToWall = async () => {
     if (state.history.length === 0 || action.isPending) return;
