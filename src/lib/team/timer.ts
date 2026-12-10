@@ -3,6 +3,8 @@ export const goalSchema = z.object({ userId: z.string().uuid(), team: z.string()
 export type Goal = z.infer<typeof goalSchema>;
 export type GameRecord = { n: number; teamA: string; teamB: string; winner: string; goals: Goal[] };
 export type TimerCore = {
+  /** Test mode: goals/wins in this timer never count for leaderboard or Futsal Pass. */
+  testMode: boolean;
   minutes: number;
   teams: string[];
   teamA: string;
@@ -26,6 +28,8 @@ export const timerOpSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("start") }),
   z.object({ op: z.literal("pause") }),
   z.object({ op: z.literal("resetClock") }),
+  z.object({ op: z.literal("restart") }),
+  z.object({ op: z.literal("testMode"), on: z.boolean() }),
   z.object({ op: z.literal("result"), winner: z.string() }),
   z.object({ op: z.literal("goal"), goal: goalSchema }),
   z.object({ op: z.literal("undo") }),
@@ -43,6 +47,7 @@ export function emptyTimer(): TimerState {
     running: false,
     endsAt: null,
     remainingMs: 7 * 60_000,
+    testMode: false,
     history: [],
     goals: [],
     undo: [],
@@ -89,6 +94,7 @@ export function applyOp(prev: TimerState, op: TimerOp, now: number): TimerState 
       if (teams.length < 2) throw new Error("teams");
       return {
         ...emptyTimer(),
+        testMode: s.testMode,
         minutes: op.minutes,
         teams,
         teamA: teams[0]!,
@@ -107,6 +113,11 @@ export function applyOp(prev: TimerState, op: TimerOp, now: number): TimerState 
       return { ...s, running: false, remainingMs: remainingAt(s, now), endsAt: null };
     case "resetClock":
       return { ...s, running: false, endsAt: null, remainingMs: s.minutes * 60_000 };
+    case "restart":
+      // One-tap restart at 00:00: full duration and running immediately.
+      return { ...s, running: true, endsAt: now + s.minutes * 60_000, remainingMs: s.minutes * 60_000 };
+    case "testMode":
+      return { ...s, testMode: op.on };
     case "goal":
       if (op.goal.team !== s.teamA && op.goal.team !== s.teamB) throw new Error("team");
       return { ...s, goals: [...s.goals, op.goal], undo: snapshot() };

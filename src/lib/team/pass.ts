@@ -169,13 +169,14 @@ export const getFutsalPass = createServerFn({ method: "GET" })
         .limit(10);
       const records: GameRecord[] = [];
       for (const t of timers ?? []) {
-        const state = t.state as { history?: GameRecord[]; goals?: { userId: string; team: string }[] } | null;
+        const state = t.state as { history?: GameRecord[]; goals?: { userId: string; team: string }[]; testMode?: boolean } | null;
+        if (state?.testMode) continue; // Test-mode timers never count for stats.
         records.push(...(state?.history ?? []));
       }
       // Goals across all stored timer games (history + today's live games).
       for (const t of timers ?? []) {
-        const state = t.state as { history?: GameRecord[]; goals?: { userId: string; team: string }[] } | null;
-        if (!state) continue;
+        const state = t.state as { history?: GameRecord[]; goals?: { userId: string; team: string }[]; testMode?: boolean } | null;
+        if (!state || state.testMode) continue; // Test-mode timers never count for stats.
         goals += topScorers(state as never).find((s) => s.userId === data.playerId)?.goals ?? 0;
       }
       // Recent form: only games where this player scored are attributable to

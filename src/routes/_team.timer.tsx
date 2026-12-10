@@ -21,6 +21,8 @@ import {
   Trash2,
   Lock,
   Radio,
+  FlaskConical,
+  UserPlus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAction } from "@/components/team/shared";
@@ -35,6 +37,7 @@ import {
   topScorers,
   type TimerOp,
 } from "@/lib/team/timer";
+import { roster } from "@/lib/team/rules";
 
 export const Route = createFileRoute("/_team/timer")({
   component: TimerPage,
@@ -45,26 +48,48 @@ export const Route = createFileRoute("/_team/timer")({
 // ==========================================
 let activeWhistleInterval: ReturnType<typeof setInterval> | null = null;
 let activeAudioCtx: AudioContext | null = null;
+let unlockedAudioCtx: AudioContext | null = null;
+
+/** Call from the first Start tap (a user gesture) so the 00:00 whistle can play. */
+export function unlockAudio() {
+  try {
+    if (typeof window === "undefined") return;
+    if (unlockedAudioCtx && unlockedAudioCtx.state !== "closed") {
+      void unlockedAudioCtx.resume().catch(() => {});
+      return;
+    }
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    unlockedAudioCtx = new AudioCtx();
+    void unlockedAudioCtx.resume().catch(() => {});
+  } catch {
+    // Audio unlock is best-effort; the whistle still tries on its own.
+  }
+}
 
 function stopWhistle() {
   if (activeWhistleInterval) {
     clearInterval(activeWhistleInterval);
     activeWhistleInterval = null;
   }
-  if (activeAudioCtx) {
+  // Never close the gesture-unlocked context; it stays warm for the next whistle.
+  if (activeAudioCtx && activeAudioCtx !== unlockedAudioCtx) {
     activeAudioCtx.close().catch(() => {});
-    activeAudioCtx = null;
   }
+  activeAudioCtx = null;
 }
 
 function playWhistle(loopUntilStopped = false) {
   stopWhistle();
 
   try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new AudioCtx();
+    // Prefer the context unlocked by the first Start tap; otherwise create one.
+    const ctx =
+      unlockedAudioCtx && unlockedAudioCtx.state !== "closed"
+        ? unlockedAudioCtx
+        : new (window.AudioContext ||
+            (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
     activeAudioCtx = ctx;
 
     const triggerPattern = () => {
@@ -164,6 +189,12 @@ function TimerPage() {
   const [goalPlayerId, setGoalPlayerId] = useState("");
   const [goalTeam, setGoalTeam] = useState("");
   const [goalSearch, setGoalSearch] = useState("");
+  // Winner selection reuses the team buttons; "" = none yet, DRAW = draw.
+  const [winnerTeam, setWinnerTeam] = useState("");
+  // Guests are local to this session only — never created as real members.
+  const [guests, setGuests] = useState<{ id: string; name: string }[]>([]);
+  const [guestName, setGuestName] = useState("");
+  const [guestGoals, setGuestGoals] = useState<Record<string, { team: string; count: number }>>({});
   const [sharedSuccess, setSharedSuccess] = useState(false);
 
   useEffect(() => {
@@ -191,7 +222,7 @@ function TimerPage() {
   const state = activeTimer?.state ?? null;
 
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 250);
+    const id = setInterval(() => setNow(Date.now()), 100);
     return () => clearInterval(id);
   }, []);
 
@@ -248,6 +279,14 @@ function TimerPage() {
       setGoalTeam(state.teamA);
     }
   }, [state?.teamA, state?.teamB, goalTeam]);
+
+  const historyLength = state?.history.length ?? 0;
+  useEffect(() => {
+    // A recorded result starts a new game: clear the winner pick and guest goals.
+    setWinnerTeam("");
+    setGuestGoals({});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [historyLength]);
 
   const handleStopWhistle = () => {
     stopWhistle();
@@ -328,6 +367,9 @@ function TimerPage() {
   const totalSeconds = Math.ceil(remMs / 1000);
   const mins = Math.floor(totalSeconds / 60);
   const secs = totalSeconds % 60;
+  // Centiseconds are interpolated client-side from the live endsAt; the
+  // server's seconds remain authoritative.
+  const centis = Math.floor((remMs % 1000) / 10);
   const formattedTime = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 
   const currentMatchIndex = state.history.length;
@@ -341,13 +383,39 @@ function TimerPage() {
   // Last 3 distinct scorers from the current game's goals, most recent first.
   const recentScorerIds = [...new Set([...state.goals].reverse().map((g) => g.userId))].slice(0, 3);
   const filteredMembers = goalSearch.trim()
-    ? approvedMembers.filter((m) => m.full_name.includes(goalSearch.trim()))
-    : approvedMembers;
+    ? scorerMembers.filter((m) => m.full_name.includes(goalSearch.trim()))
+    : scorerMembers;
   const topWinsTeam = stats[0];
   const topStreakTeam = [...stats].sort((a, b) => b.maxStreak - a.maxStreak)[0];
 
-  const goalsA = state.goals.filter((g) => g.team === state.teamA).length;
-  const goalsB = state.goals.filter((g) => g.team === state.teamB).length;
+  const testMode = !!state.testMode;
+  const isAdmin = teamData.me.role === "admin";
+  const goalsA =
+    state.goals.filter((g) => g.team === state.teamA).length +
+    Object.values(guestGoals)
+      .filter((g) => g.team === state.teamA)
+      .reduce((n, g) => n + g.count, 0);
+  const goalsB =
+    state.goals.filter((g) => g.team === state.teamB).length +
+    Object.values(guestGoals)
+      .filter((g) => g.team === state.teamB)
+      .reduce((n, g) => n + g.count, 0);
+
+  // Scorer list: players attending today's match first, then the rest.
+  // Falls back to all approved members when nobody RSVP'd "in" today.
+  const todaysMatches = teamData.matches.filter(
+    (m) => new Date(m.starts_at).toDateString() === new Date().toDateString(),
+  );
+  const presentIds = new Set(
+    todaysMatches.flatMap((m) => roster(m).players.map((p) => p.user_id)),
+  );
+  const scorerMembers = presentIds.size
+    ? [
+        ...approvedMembers.filter((m) => presentIds.has(m.id)),
+        ...approvedMembers.filter((m) => !presentIds.has(m.id)),
+      ]
+    : approvedMembers;
+  const guestList = guests.filter((g) => !goalSearch.trim() || g.name.includes(goalSearch.trim()));
 
   const handleShareToWall = async () => {
     if (state.history.length === 0 || action.isPending) return;
@@ -556,6 +624,11 @@ function TimerPage() {
 
         <div className="text-center">
           <h1 className="text-xl font-extrabold">{t("جدول نتایج و گلزنان", "Ergebnisse und Torschützen")}</h1>
+          {testMode && (
+            <p className="mt-2 text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-500/15 border border-amber-500/40 rounded-xl px-3 py-2">
+              🧪 {t("حالت تست فعال است — این نتایج در جدول گلزنان و فوتسال پاس حساب نمی‌شود", "Testmodus aktiv – diese Ergebnisse zählen nicht für Torschützenliste und Futsal-Pass")}
+            </p>
+          )}
           <p className="text-xs text-muted-foreground">
             {t("مجموع بازی‌های انجام شده:", "Gespielte Partien insgesamt:")} {state.history.length}
           </p>
@@ -710,6 +783,11 @@ function TimerPage() {
         <div className="fixed inset-0 pointer-events-none z-50 animate-pulse bg-red-500/25" aria-hidden />
       )}
       <TimerSwitcher />
+      {testMode && (
+        <div className="w-full bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 rounded-xl px-3 py-2 text-xs font-bold text-center">
+          🧪 {t("حالت تست فعال است — آمار ذخیره نمی‌شود", "Testmodus aktiv – Statistiken werden nicht gespeichert")}
+        </div>
+      )}
       {cmd.error && <p className="w-full text-sm text-destructive text-center" role="alert">{localizeError(cmd.error)}</p>}
 
       {showCreateTimer && canControl && (
@@ -724,6 +802,47 @@ function TimerPage() {
           <Button size="sm" onClick={handleCreateFirstTimer} disabled={cmd.isPending}>
             {t("ایجاد", "Erstellen")}
           </Button>
+        </div>
+      )}
+
+      {canControl && (
+        <div className="flex items-center gap-2 w-full">
+          <Button
+            variant={testMode ? "default" : "outline"}
+            size="sm"
+            className="flex-1 h-10 font-bold gap-1.5"
+            disabled={cmd.isPending}
+            onClick={() => runOp({ op: "testMode", on: !testMode })}
+            title={t("در حالت تست، گل‌ها و نتایج در آمار واقعی حساب نمی‌شوند", "Im Testmodus zählen Tore und Ergebnisse nicht für die echten Statistiken")}
+          >
+            <FlaskConical className="w-4 h-4" />
+            {t("حالت تست", "Testmodus")}
+            <span className="text-[11px] font-bold opacity-80">{testMode ? t("فعال", "An") : t("خاموش", "Aus")}</span>
+          </Button>
+          {isAdmin && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-10 font-bold gap-1.5 text-destructive hover:text-destructive"
+              disabled={cmd.isPending}
+              onClick={() => {
+                if (
+                  window.confirm(
+                    t(
+                      "این تایمر و همه گل‌ها و نتایج آن کاملاً حذف شود؟ این کار برگشت ندارد.",
+                      "Diese Timer-Sitzung mit allen Toren und Ergebnissen endgültig löschen? Das kann nicht rückgängig gemacht werden.",
+                    ),
+                  )
+                ) {
+                  cmd.mutate({ kind: "deleteSession", id: activeTimer.id });
+                  setSelectedTimerId(null);
+                }
+              }}
+            >
+              <Trash2 className="w-4 h-4" />
+              {t("حذف کامل این تایمر", "Timer-Sitzung löschen")}
+            </Button>
+          )}
         </div>
       )}
 
@@ -804,6 +923,9 @@ function TimerPage() {
         <span className="text-6xl font-black tracking-wider" dir="ltr">
           {formattedTime}
         </span>
+        <span className="font-mono text-lg font-bold tabular-nums text-muted-foreground" dir="ltr">
+          .{String(centis).padStart(2, "0")}
+        </span>
         <span className="text-xs text-muted-foreground mt-2">
           {remMs === 0 ? t("سوت پایان!", "Abpfiff!") : isRunning ? t("در حال بازی...", "Spiel läuft...") : t("آماده شروع", "Bereit zum Start")}
         </span>
@@ -831,11 +953,17 @@ function TimerPage() {
               disabled={cmd.isPending}
               onClick={() => {
                 triggerHapticFeedback();
+                unlockAudio();
+                // At 00:00 one tap resets to the match duration and starts at once.
+                if (remMs === 0 && !isRunning) {
+                  runOp({ op: "restart" });
+                  return;
+                }
                 runOp({ op: isRunning ? "pause" : "start" });
               }}
             >
               {isRunning ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
-              {isRunning ? t("توقف", "Pause") : t("شروع", "Start")}
+              {isRunning ? t("توقف", "Pause") : remMs === 0 ? t("شروع دوباره", "Neu starten") : t("شروع", "Start")}
             </Button>
 
             <Button
@@ -843,7 +971,18 @@ function TimerPage() {
               variant="outline"
               className="h-14 px-4"
               disabled={cmd.isPending}
-              onClick={() => runOp({ op: "resetClock" })}
+              onClick={() => {
+                const full = state.minutes * 60_000;
+                const started = state.running || remMs < full;
+                if (
+                  started &&
+                  !window.confirm(
+                    t("زمان بازی ریست شود؟", "Spielzeit wirklich zurücksetzen?"),
+                  )
+                )
+                  return;
+                runOp({ op: "resetClock" });
+              }}
               title={t("ریست زمان", "Zeit zurücksetzen")}
             >
               <RotateCcw className="w-5 h-5" />
@@ -866,7 +1005,10 @@ function TimerPage() {
               size="lg"
               variant="outline"
               className="h-14 px-4"
-              onClick={() => playWhistle(false)}
+              onClick={() => {
+                unlockAudio();
+                playWhistle(false);
+              }}
               title={t("تست سوت", "Pfeife testen")}
             >
               <Volume2 className="w-5 h-5" />
@@ -881,25 +1023,37 @@ function TimerPage() {
             <div className="grid grid-cols-2 gap-2">
               {[state.teamA, state.teamB].map((team) => {
                 const selected = (goalTeam || state.teamA) === team;
+                const isWinner = winnerTeam === team;
                 return (
                   <Button
                     key={team}
-                    className={`h-12 font-bold text-sm truncate ${
+                    className={`h-12 font-bold text-sm ${
                       selected
                         ? "bg-emerald-600 hover:bg-emerald-700 text-white"
                         : "bg-background hover:bg-muted"
-                    }`}
+                    } ${isWinner ? "ring-2 ring-amber-400" : ""}`}
                     variant={selected ? "default" : "outline"}
                     onClick={() => {
                       triggerHapticFeedback();
                       setGoalTeam(team);
+                      setWinnerTeam(team);
                     }}
                   >
-                    {team}
+                    <span className="truncate">{team}</span>
+                    {isWinner && (
+                      <span className="shrink-0 text-[11px] font-black bg-amber-400 text-amber-950 px-2 py-0.5 rounded-full">
+                        🏆 {t("برنده", "Gewinner")}
+                      </span>
+                    )}
                   </Button>
                 );
               })}
             </div>
+            {presentIds.size > 0 && (
+              <p className="text-[11px] text-muted-foreground">
+                {t("اول بازیکن‌های حاضر امروز، بعد بقیه اعضا.", "Zuerst die heute anwesenden Spieler, dann die übrigen Mitglieder.")}
+              </p>
+            )}
             {recentScorerIds.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] font-bold text-muted-foreground">
@@ -960,18 +1114,80 @@ function TimerPage() {
                     >
                       {m.full_name.charAt(0)}
                     </span>
-                    <span className="truncate text-right flex-1 min-w-0">
+                    <span className="text-xs leading-snug break-words whitespace-normal text-right flex-1 min-w-0">
                       {m.full_name}
                       {m.jersey_number != null ? ` · ${m.jersey_number}` : ""}
                     </span>
                   </Button>
                 );
               })}
-              {!filteredMembers.length && (
+              {guestList.map((g) => {
+                const selected = goalPlayerId === g.id;
+                return (
+                  <Button
+                    key={g.id}
+                    variant="outline"
+                    className={`min-h-14 h-auto py-2 px-2.5 justify-start gap-2 text-sm font-bold ${
+                      selected
+                        ? "bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 ring-2 ring-emerald-700"
+                        : "border-dashed"
+                    }`}
+                    onClick={() => {
+                      triggerHapticFeedback();
+                      setGoalPlayerId(g.id);
+                    }}
+                  >
+                    <span
+                      className={`w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-sm font-extrabold ${
+                        selected ? "bg-white/25 text-white" : "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                      }`}
+                    >
+                      {g.name.charAt(0)}
+                    </span>
+                    <span className="text-xs leading-snug break-words whitespace-normal text-right flex-1 min-w-0">
+                      {g.name} · {t("مهمان", "Gast")}
+                      {(guestGoals[g.id]?.count ?? 0) > 0 ? ` · ${guestGoals[g.id]!.count} ⚽` : ""}
+                    </span>
+                  </Button>
+                );
+              })}
+              {!filteredMembers.length && !guestList.length && (
                 <p className="col-span-2 text-xs text-muted-foreground text-center py-2">
                   {t("بازیکنی پیدا نشد.", "Kein Spieler gefunden.")}
                 </p>
               )}
+            </div>
+            <div className="flex gap-1.5">
+              <input
+                value={guestName}
+                onChange={(e) => setGuestName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && guestName.trim()) {
+                    const id = `guest-${Date.now()}`;
+                    setGuests((prev) => [...prev, { id, name: guestName.trim() }]);
+                    setGoalPlayerId(id);
+                    setGuestName("");
+                  }
+                }}
+                placeholder={t("+ افزودن نام جدید", "+ Gast hinzufügen")}
+                aria-label={t("افزودن نام جدید", "Neuen Namen hinzufügen")}
+                className="flex-1 min-w-0 h-10 px-3 rounded-xl border bg-background text-sm"
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-10 shrink-0 gap-1"
+                disabled={!guestName.trim()}
+                onClick={() => {
+                  const id = `guest-${Date.now()}`;
+                  setGuests((prev) => [...prev, { id, name: guestName.trim() }]);
+                  setGoalPlayerId(id);
+                  setGuestName("");
+                }}
+              >
+                <UserPlus className="w-4 h-4" />
+                {t("افزودن", "Hinzufügen")}
+              </Button>
             </div>
             <div className="flex gap-1.5">
               <Button
@@ -981,6 +1197,19 @@ function TimerPage() {
                 onClick={() => {
                   if (!goalPlayerId) return;
                   triggerHapticFeedback();
+                  // Guests are local only: count the goal on this device, never
+                  // send it to the server (no real member UUID exists for them).
+                  if (goalPlayerId.startsWith("guest-")) {
+                    const team = goalTeam || state.teamA;
+                    setGuestGoals((prev) => ({
+                      ...prev,
+                      [goalPlayerId]: {
+                        team,
+                        count: (prev[goalPlayerId]?.count ?? 0) + 1,
+                      },
+                    }));
+                    return;
+                  }
                   runOp({
                     op: "goal",
                     goal: { userId: goalPlayerId, team: goalTeam || state.teamA },
@@ -1008,32 +1237,43 @@ function TimerPage() {
           <div className="w-full bg-muted/40 border rounded-2xl p-3 space-y-2">
             <div className="text-xs font-bold text-center text-muted-foreground flex items-center justify-center gap-1">
               <CheckCircle2 className="w-3.5 h-3.5" />
-              {t("ثبت نتیجه", "Ergebnis erfassen")} {currentMatchLabel} {t("و چرخش تیم‌ها:", "und Teams rotieren:")}
+              {t("ثبت نتیجه", "Ergebnis erfassen")} {currentMatchLabel}
             </div>
-            <div className="grid grid-cols-3 gap-2">
+            <p className="text-[11px] text-muted-foreground text-center">
+              {winnerTeam === DRAW
+                ? t("مساوی انتخاب شده است.", "Unentschieden ausgewählt.")
+                : winnerTeam
+                  ? `${t("برنده:", "Gewinner:")} ${winnerTeam}`
+                  : goalsA > goalsB
+                    ? `${t("پیشتاز:", "Führend:")} ${state.teamA}`
+                    : goalsB > goalsA
+                      ? `${t("پیشتاز:", "Führend:")} ${state.teamB}`
+                      : t("هنوز برنده‌ای انتخاب نشده — برای ثبت مساوی، دکمه مساوی را بزن.", "Noch kein Gewinner gewählt – für ein Unentschieden den Unentschieden-Knopf drücken.")}
+            </p>
+            <div className="flex gap-2">
               <Button
-                variant="outline"
+                variant={winnerTeam === DRAW ? "default" : "outline"}
                 disabled={cmd.isPending}
-                className="h-11 font-bold text-xs px-1 truncate hover:bg-primary hover:text-primary-foreground"
-                onClick={() => runOp({ op: "result", winner: state.teamA })}
-              >
-                {t("برد", "Sieg")} {state.teamA}
-              </Button>
-              <Button
-                variant="outline"
-                disabled={cmd.isPending}
-                className="h-11 font-bold text-xs px-1"
-                onClick={() => runOp({ op: "result", winner: DRAW })}
+                className="h-12 px-4 font-bold shrink-0"
+                onClick={() => {
+                  triggerHapticFeedback();
+                  setWinnerTeam(winnerTeam === DRAW ? "" : DRAW);
+                }}
               >
                 {t("مساوی", "Unentschieden")}
               </Button>
               <Button
-                variant="outline"
+                size="lg"
+                className="h-12 flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
                 disabled={cmd.isPending}
-                className="h-11 font-bold text-xs px-1 truncate hover:bg-primary hover:text-primary-foreground"
-                onClick={() => runOp({ op: "result", winner: state.teamB })}
+                onClick={() => {
+                  const winner =
+                    winnerTeam ||
+                    (goalsA > goalsB ? state.teamA : goalsB > goalsA ? state.teamB : DRAW);
+                  runOp({ op: "result", winner });
+                }}
               >
-                {t("برد", "Sieg")} {state.teamB}
+                {t("ثبت نتیجه و چرخش تیم‌ها", "Ergebnis speichern & rotieren")}
               </Button>
             </div>
           </div>
@@ -1045,7 +1285,7 @@ function TimerPage() {
         </div>
       )}
 
-      {scorers.length > 0 && (
+      {(scorers.length > 0 || Object.values(guestGoals).some((g) => g.count > 0)) && (
         <div className="w-full bg-card border rounded-2xl p-3 space-y-1.5">
           <div className="text-xs font-bold text-muted-foreground">⚽ {t("گلزنان برتر امروز", "Top-Torschützen heute")}</div>
           <div className="flex flex-wrap gap-1.5">
@@ -1061,6 +1301,16 @@ function TimerPage() {
                 </span>
               );
             })}
+            {guests
+              .filter((g) => (guestGoals[g.id]?.count ?? 0) > 0)
+              .map((g) => (
+                <span
+                  key={g.id}
+                  className="text-xs bg-amber-500/10 text-amber-700 dark:text-amber-400 font-bold px-2.5 py-1 rounded-full"
+                >
+                  {g.name}: {guestGoals[g.id]!.count} · {t("مهمان", "Gast")}
+                </span>
+              ))}
           </div>
         </div>
       )}

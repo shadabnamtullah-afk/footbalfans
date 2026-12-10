@@ -31,10 +31,12 @@ async function tryTorchBlink() {
   }
 }
 
-// Timer end: vibration pattern + torch blink, repeated until stopped.
+// Timer end: strong vibration + torch blink (3 blinks), repeated until stopped.
 export function startTimerEndAlert() {
   stopTimerEndAlert();
-  if (typeof navigator !== "undefined") navigator.vibrate?.(END_PATTERN);
+  // Strong pattern first (universal fallback, incl. iOS Safari), then the
+  // repeating end pattern while the alert is active.
+  if (typeof navigator !== "undefined") navigator.vibrate?.([300, 100, 300, 100, 300]);
   endInterval = setInterval(() => {
     navigator.vibrate?.(END_PATTERN);
   }, 2000);

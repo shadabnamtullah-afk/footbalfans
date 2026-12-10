@@ -810,6 +810,7 @@ export function LeaderboardPage() {
   // Goals recorded in the timers still stored (today's timers only — history resets on newDay).
   const scorerTotals = new Map<string, number>();
   for (const timer of timersData.timers) {
+    if ((timer.state as { testMode?: boolean }).testMode) continue; // Test-mode timers never count.
     for (const s of topScorers(timer.state)) {
       scorerTotals.set(s.userId, (scorerTotals.get(s.userId) ?? 0) + s.goals);
     }

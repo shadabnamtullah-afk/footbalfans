@@ -546,12 +546,32 @@ export const timerCommand = createServerFn({ method: "POST" })
     z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("create"), name: z.string().trim().min(1).max(40) }),
       z.object({ kind: z.literal("delete"), id: id }),
+      z.object({ kind: z.literal("deleteSession"), id: id }),
       z.object({ kind: z.literal("op"), id: id, op: timerOpSchema }),
     ]),
   )
   .handler(async ({ data }) => {
     const { requireMember, supabaseAdmin } = await import("./session.server");
     const me = await requireMember();
+    // Admin-only full session delete: removes the timer row, so every goal
+    // and match result recorded in that session is gone with it and can
+    // never pollute the leaderboard or Futsal Pass stats.
+    if (data.kind === "deleteSession") {
+      if (me.role !== "admin") throw new Error("فقط مدیر تیم می‌تواند تایمر را کاملاً حذف کند.");
+      const { error } = await supabaseAdmin.from("match_timers").delete().eq("id", data.id);
+      if (error) throw new Error("تایمر حذف نشد.");
+      try {
+        await supabaseAdmin.from("admin_audit_log").insert({
+          actor_id: me.id,
+          action: "timerSession.deleted",
+          target_user_id: null,
+          detail: { timer_id: data.id },
+        });
+      } catch {
+        // Audit logging is best-effort only.
+      }
+      return true;
+    }
     if (me.role !== "admin") {
       const { data: c, error } = await supabaseAdmin
         .from("timer_controllers")
