@@ -200,6 +200,29 @@ export const teamAction = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { requireMember, supabaseAdmin, pinDigest, session } = await import("./session.server");
     const me = await requireMember();
+    // Best-effort audit logging: a failed insert must never fail the admin action.
+    const recordAudit = async (
+      action: string,
+      targetUserId?: string | null,
+      detail?: Record<string, unknown> | null,
+    ) => {
+      try {
+        await supabaseAdmin.from("admin_audit_log").insert({
+          actor_id: me.id,
+          action,
+          target_user_id: targetUserId ?? null,
+          detail: detail ?? null,
+        });
+      } catch {
+        // Logging is best-effort only.
+      }
+    };
+    // Set inside the switch; written only after the action succeeded.
+    let audit: {
+      action: string;
+      targetUserId?: string | null;
+      detail?: Record<string, unknown> | null;
+    } | null = null;
     let result;
     const admin = () => {
       if (me.role !== "admin") throw new Error("این کار فقط برای مدیر تیم است.");
@@ -228,6 +251,10 @@ export const teamAction = createServerFn({ method: "POST" })
           result = data.id
             ? await supabaseAdmin.from("matches").update(row).eq("id", data.id)
             : await supabaseAdmin.from("matches").insert(row);
+          audit = {
+            action: data.id ? "match.updated" : "match.created",
+            detail: { title: data.title, starts_at: data.starts_at },
+          };
         }
         break;
       case "transaction":
@@ -246,6 +273,11 @@ export const teamAction = createServerFn({ method: "POST" })
           result = data.id
             ? await supabaseAdmin.from("transactions").update(row).eq("id", data.id)
             : await supabaseAdmin.from("transactions").insert(row);
+          audit = {
+            action: data.id ? "transaction.updated" : "transaction.created",
+            targetUserId: data.member_id,
+            detail: { kind: data.kind, amount: data.amount, description: data.description },
+          };
         }
         break;
       case "task":
@@ -310,6 +342,10 @@ export const teamAction = createServerFn({ method: "POST" })
         result = data.allow
           ? await supabaseAdmin.from("timer_controllers").upsert({ user_id: data.id })
           : await supabaseAdmin.from("timer_controllers").delete().eq("user_id", data.id);
+        audit = {
+          action: data.allow ? "timerController.allowed" : "timerController.removed",
+          targetUserId: data.id,
+        };
         break;
       case "post":
         if (data.kind === "announcement") admin();
@@ -364,6 +400,7 @@ export const teamAction = createServerFn({ method: "POST" })
             })
             .eq("id", data.id);
         }
+        audit = { action: `member.${data.change}`, targetUserId: data.id };
         break;
       case "profile":
         if (data.avatar_url && !data.avatar_url.startsWith(`${me.id}/`))
@@ -396,6 +433,7 @@ export const teamAction = createServerFn({ method: "POST" })
           ? result.error.message
           : "ذخیره نشد؛ اطلاعات را بررسی و دوباره امتحان کن.",
       );
+    if (audit) await recordAudit(audit.action, audit.targetUserId, audit.detail);
     return true;
   });
 export const getUploadUrl = createServerFn({ method: "POST" })
@@ -465,6 +503,26 @@ export const getPublicRsvpData = createServerFn({ method: "GET" }).handler(async
         }
       : null,
   };
+});
+export type AuditLogEntry = {
+  id: string;
+  actor_id: string;
+  action: string;
+  target_user_id: string | null;
+  detail: Record<string, unknown> | null;
+  created_at: string;
+};
+export const getAuditLog = createServerFn({ method: "GET" }).handler(async () => {
+  const { requireMember, supabaseAdmin } = await import("./session.server");
+  const me = await requireMember();
+  if (me.role !== "admin") throw new Error("این کار فقط برای مدیر تیم است.");
+  const { data, error } = await supabaseAdmin
+    .from("admin_audit_log")
+    .select("id,actor_id,action,target_user_id,detail,created_at")
+    .order("created_at", { ascending: false })
+    .limit(100);
+  if (error) throw new Error("ثبت کارهای مدیر دریافت نشد.");
+  return (data ?? []) as AuditLogEntry[];
 });
 export const getTimers = createServerFn({ method: "GET" }).handler(async () => {
   const { requireMember, supabaseAdmin } = await import("./session.server");

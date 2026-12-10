@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import {
   ShieldCheck,
   Phone,
@@ -14,8 +14,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { teamOptions } from "@/lib/team/queries";
-import { signOut } from "@/lib/team/functions";
-import { fa, dateFa, money, normalizePhone } from "@/lib/team/rules";
+import { getAuditLog, signOut, type AuditLogEntry } from "@/lib/team/functions";
+import { fa, dateFa, money, normalizePhone, timeFa } from "@/lib/team/rules";
 import { useT } from "@/lib/team/i18n";
 import {
   Heading,
@@ -276,8 +276,33 @@ export function AdminPage() {
     name: string;
     change: "inactive" | "admin" | "member" | "rejected";
   }>();
+  const auditLog = useQuery({ queryKey: ["admin-audit-log"], queryFn: () => getAuditLog() });
   if (data.me.role !== "admin")
     return <Empty text={t("این بخش فقط برای مدیر تیم است.", "Dieser Bereich ist nur für Teamadmins verfügbar.")} icon={<ShieldCheck />} />;
+  const memberName = (id: string) => data.members.find((m) => m.id === id)?.full_name ?? id;
+  const auditLabel = (a: string) =>
+    (
+      {
+        "member.approved": t("تایید عضویت", "Mitgliedschaft bestätigt"),
+        "member.rejected": t("رد عضویت", "Mitgliedschaft abgelehnt"),
+        "member.inactive": t("غیرفعال کردن عضو", "Mitglied deaktiviert"),
+        "member.admin": t("ارتقا به مدیر", "Zum Admin ernannt"),
+        "member.member": t("تبدیل به عضو", "Zum Mitglied herabgestuft"),
+        "match.created": t("ساخت بازی", "Spiel erstellt"),
+        "match.updated": t("ویرایش بازی", "Spiel bearbeitet"),
+        "transaction.created": t("ثبت تراکنش", "Transaktion erfasst"),
+        "transaction.updated": t("ویرایش تراکنش", "Transaktion bearbeitet"),
+        "timerController.allowed": t("اجازه کنترل تایمر", "Timer-Steuerung erlaubt"),
+        "timerController.removed": t("لغو اجازه کنترل تایمر", "Timer-Steuerung entzogen"),
+      } as Record<string, string>
+    )[a] ?? a;
+  const auditDetail = (entry: AuditLogEntry) => {
+    const title = entry.detail?.title;
+    const description = entry.detail?.description;
+    if (typeof title === "string" && title) return ` · ${title}`;
+    if (typeof description === "string" && description) return ` · ${description}`;
+    return "";
+  };
   const members = data.members.filter((m) =>
     filter === "pending"
       ? m.status === "pending"
@@ -406,6 +431,45 @@ export function AdminPage() {
           />
         </div>
       )}
+      <div className="section-space">
+        <div className="section-heading">
+          <h2>{t("ثبت کارهای مدیر", "Admin-Protokoll")}</h2>
+        </div>
+        <div className="panel">
+          {auditLog.isPending && (
+            <Empty text={t("در حال بارگذاری...", "Wird geladen...")} icon={<ShieldCheck />} />
+          )}
+          {auditLog.error && (
+            <p className="error-inline">
+              {t("ثبت کارهای مدیر دریافت نشد.", "Das Admin-Protokoll konnte nicht geladen werden.")}
+            </p>
+          )}
+          {(auditLog.data ?? []).map((entry) => (
+            <div className="list-row" key={entry.id}>
+              <div className="stat-icon">
+                <ShieldCheck />
+              </div>
+              <div className="list-row-body">
+                <strong>{auditLabel(entry.action)}</strong>
+                <small>
+                  {memberName(entry.actor_id)}
+                  {entry.target_user_id ? ` ← ${memberName(entry.target_user_id)}` : ""}
+                  {auditDetail(entry)}
+                </small>
+              </div>
+              <small className="text-muted-foreground">
+                {dateFa(entry.created_at)} · {timeFa(entry.created_at)}
+              </small>
+            </div>
+          ))}
+          {!auditLog.isPending && !auditLog.error && !(auditLog.data ?? []).length && (
+            <Empty
+              text={t("هنوز کاری ثبت نشده است.", "Es wurden noch keine Aktionen protokolliert.")}
+              icon={<ShieldCheck />}
+            />
+          )}
+        </div>
+      </div>
       <Modal open={!!confirm} onClose={() => setConfirm(undefined)} title={t("تایید تغییر عضویت", "Mitgliedschaftsänderung bestätigen")}>
         <p className="text-muted-foreground mb-6 leading-7">
           {t("آیا تغییر وضعیت", "Möchtest du den Status von")} «{confirm?.name}» {t("را تایید می‌کنی؟", "ändern?")}

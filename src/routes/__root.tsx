@@ -134,6 +134,10 @@ function RootComponent() {
 
   useEffect(() => {
     initLang();
+    // Offline support is best-effort: the app works without a Service Worker.
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
   }, []);
 
   return (
