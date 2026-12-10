@@ -45,6 +45,15 @@ const SKILL_LABEL: Record<StrengthKey, [string, string]> = {
   speed: ["سرعت", "Schnelligkeit"],
   stamina: ["استقامت", "Ausdauer"],
 };
+const SKILL_EN: Record<StrengthKey, string> = {
+  teamwork: "Teamwork",
+  shooting: "Shooting",
+  passing: "Passing",
+  dribbling: "Dribbling",
+  defense: "Defense",
+  speed: "Speed",
+  stamina: "Stamina",
+};
 const POSITION_LABEL: Record<FutsalPosition, [string, string]> = {
   goalkeeper: ["دروازه‌بان", "Torwart"],
   defender: ["مدافع", "Verteidiger"],
@@ -124,54 +133,94 @@ export function FutsalPassCard({ playerId }: { playerId: string }) {
 
   const starsFilled = Math.min(5, Math.max(0, Math.ceil(data.totalEndorsements / 4)));
   const maxEndorse = Math.max(1, ...data.endorsements.map((e) => e.count));
+  // Mockup shows each strength as a % of the most-endorsed skill (top = 100%).
+  const skillPct = (count: number) => Math.round((count / maxEndorse) * 100);
 
   return (
     <div className="futsal-pass">
-      <header className="futsal-pass-header">
-        <Link to="/overview" className="futsal-pass-back" aria-label={t("بازگشت", "Zurück")}>
-          <ChevronLeft />
-        </Link>
-        <div className="futsal-pass-title">
-          <strong>{data.player.full_name}</strong>
-          <small dir="ltr">FUTSAL PASS</small>
-        </div>
-        <button
-          type="button"
-          onClick={shareWhatsApp}
-          className="futsal-pass-share"
-          aria-label={t("اشتراک در واتساپ", "Über WhatsApp teilen")}
-          title={t("اشتراک در واتساپ", "Über WhatsApp teilen")}
-        >
-          <MessageCircle size={20} />
-        </button>
-      </header>
-
-      <div className="futsal-pass-hero">
-        <PortraitColumn
-          avatarUrl={data.player.avatar_url}
-          name={data.player.full_name}
-          goldAura={goldAura}
-          isCutout={isCutout}
-        />
-        <div className="futsal-pass-stats">
-          <div className="futsal-pass-pill">
-            <span className="futsal-pass-jersey">#{fa(data.player.jersey_number ?? 0)}</span>
-            <span className="futsal-pass-position">
-              {POSITION_SHORT[data.player.futsal_position]} ·{" "}
-              {positionLabel(data.player.futsal_position, t)}
-            </span>
+      <div className="futsal-pass-inner">
+        <header className="futsal-pass-header">
+          <Link to="/overview" className="futsal-pass-back" aria-label={t("بازگشت", "Zurück")}>
+            <ChevronLeft />
+          </Link>
+          <div className="futsal-pass-title">
+            <strong>{data.player.full_name}</strong>
+            <small dir="ltr">FUTSAL PASS</small>
           </div>
+          <button
+            type="button"
+            onClick={shareWhatsApp}
+            className="futsal-pass-share"
+            aria-label={t("اشتراک در واتساپ", "Über WhatsApp teilen")}
+            title={t("اشتراک در واتساپ", "Über WhatsApp teilen")}
+          >
+            <MessageCircle size={20} />
+          </button>
+        </header>
 
-          <div className="futsal-pass-grid">
-            <StatCard color="#38BDF8" label={t("گل", "Tore")} value={fa(data.goals)} />
-            <StatCard color="#34D399" label={t("بازی", "Spiele")} value={fa(data.matches)} />
-            <StatCard color="#A78BFA" label={t("گل در هر بازی", "Tore pro Spiel")} value={data.goalsPerMatch} dir="ltr" />
-            <StatCard color="#FB923C" label={t("پای برتر", "Starker Fuß")} value={footLabel(data.player.preferred_foot, t)} />
-          </div>
+        <div className="futsal-pass-hero">
+          <PortraitColumn
+            avatarUrl={data.player.avatar_url}
+            name={data.player.full_name}
+            goldAura={goldAura}
+            isCutout={isCutout}
+          />
+          <div className="futsal-pass-stats">
+            <div className="futsal-pass-pill">
+              <span className="futsal-pass-jersey">#{fa(data.player.jersey_number ?? 0)}</span>
+              <span className="futsal-pass-position">
+                {POSITION_SHORT[data.player.futsal_position]} ·{" "}
+                {positionLabel(data.player.futsal_position, t)}
+              </span>
+            </div>
 
-          <div className="futsal-pass-skills">
-            <div className="futsal-pass-skills-head">
-              <span>{t("توانایی‌ها", "Stärken")}</span>
+            <div className="futsal-pass-grid">
+              <StatCard color="#38BDF8" en="Goals" label={t("گل‌ها", "Tore")} value={fa(data.goals)} />
+              <StatCard color="#34D399" en="Matches" label={t("بازی‌ها", "Spiele")} value={fa(data.matches)} />
+              <StatCard color="#A78BFA" en="Goals/Match" label={t("میانگین گل", "Tore pro Spiel")} value={data.goalsPerMatch} dir="ltr" />
+              <StatCard color="#FB923C" en="Preferred Foot" label={t("پای تخصصی", "Starker Fuß")} value={footLabel(data.player.preferred_foot, t)} />
+            </div>
+
+            <div className="futsal-pass-skills">
+              {data.endorsements.map((e) => (
+                <div className="futsal-pass-skill" key={e.skill}>
+                  <div className="futsal-pass-skill-top">
+                    <span>
+                      <span dir="ltr">{SKILL_EN[e.skill]}</span> / {skillLabel(e.skill, t)}
+                    </span>
+                    <span className="futsal-pass-skill-pct" style={{ color: STRENGTH_COLORS[e.skill] }}>
+                      +{fa(skillPct(e.count))}%
+                    </span>
+                  </div>
+                  <div className="futsal-pass-skill-row">
+                    <div className="futsal-pass-bar">
+                      <div
+                        style={{
+                          width: `${e.count > 0 ? Math.max(8, skillPct(e.count)) : 0}%`,
+                          background: STRENGTH_COLORS[e.skill],
+                        }}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      disabled={isOwner || endorse.isPending}
+                      onClick={() => endorse.mutate(e.skill)}
+                      className={`futsal-pass-endorse${e.mine ? " active" : ""}`}
+                      aria-label={t("تایید مهارت", "Fähigkeit bestätigen")}
+                      title={isOwner ? t("مهارت خودت را نمی‌توانی تایید کنی.", "Eigene Fähigkeiten können nicht bestätigt werden.") : t("تایید مهارت", "Fähigkeit bestätigen")}
+                    >
+                      <ThumbsUp size={15} />
+                      <span>+1</span>
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="futsal-pass-endorse-summary">
+              <span>
+                <strong>{fa(data.totalEndorsements)}</strong> {t("تاییدها", "Bestätigungen")}
+              </span>
               <span className="futsal-pass-stars" aria-label={t("تاییدها", "Bestätigungen")}>
                 {[0, 1, 2, 3, 4].map((i) => (
                   <Star
@@ -181,114 +230,85 @@ export function FutsalPassCard({ playerId }: { playerId: string }) {
                     color="#FBBF24"
                   />
                 ))}
-                <span>
-                  {fa(data.totalEndorsements)} {t("تایید", "Bestätigungen")}
-                </span>
               </span>
             </div>
-            {data.endorsements.map((e) => (
-              <div className="futsal-pass-skill" key={e.skill}>
-                <div className="futsal-pass-skill-top">
-                  <span>{skillLabel(e.skill, t)}</span>
+
+            {data.form.results.length > 0 && (
+              <div className="futsal-pass-form">
+                <div className="futsal-pass-form-title">
+                  <span dir="ltr">LAST 5 MATCHES</span>
+                  <span>{t("۵ بازی اخیر", "Letzte 5 Spiele")}</span>
+                </div>
+                <div className="futsal-pass-badges" dir="ltr">
+                  {data.form.results.map((r, i) => (
+                    <span key={i} className={`futsal-pass-badge ${r === "W" ? "win" : r === "D" ? "draw" : "loss"}`}>
+                      {r}
+                    </span>
+                  ))}
+                </div>
+                <div className="futsal-pass-form-rows">
                   <span>
-                    {fa(e.count)} {t("تایید", "Bestätigungen")}
+                    {t("۵ بازی آخر", "Letzte 5 Spiele")}:{" "}
+                    <strong dir="ltr">
+                      {fa(data.form.wins)}W {fa(data.form.draws)}D {fa(data.form.losses)}L
+                    </strong>
+                  </span>
+                  <span>
+                    {t("گل در ۵ بازی آخر", "Tore in den letzten 5")}: <strong>{fa(data.form.goalsLast5)}</strong>
+                  </span>
+                  <span>
+                    {t("فرم فعلی", "Aktuelle Form")}:{" "}
+                    <strong className="futsal-pass-form-good">
+                      {data.form.wins >= 3
+                        ? t("عالی", "Ausgezeichnet")
+                        : t("خوب", "Gut")}
+                    </strong>
                   </span>
                 </div>
-                <div className="futsal-pass-skill-row">
-                  <div className="futsal-pass-bar">
-                    <div
-                      style={{
-                        width: `${Math.max(8, Math.round((e.count / maxEndorse) * 100))}%`,
-                        background: STRENGTH_COLORS[e.skill],
-                      }}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    disabled={isOwner || endorse.isPending}
-                    onClick={() => endorse.mutate(e.skill)}
-                    className={`futsal-pass-endorse${e.mine ? " active" : ""}`}
-                    aria-label={t("تایید مهارت", "Fähigkeit bestätigen")}
-                    title={isOwner ? t("مهارت خودت را نمی‌توانی تایید کنی.", "Eigene Fähigkeiten können nicht bestätigt werden.") : t("تایید مهارت", "Fähigkeit bestätigen")}
-                  >
-                    <ThumbsUp size={15} />
-                    <span>+1</span>
-                  </button>
-                </div>
+                <p className="futsal-pass-form-note">
+                  {t(
+                    "فقط بازی‌هایی که در تایمر گل زده‌ای؛ برد تیم‌ها بر اساس نام تیم ثبت می‌شود، نه ترکیب بازیکنان.",
+                    "Nur Spiele, in denen du im Timer getroffen hast – Siege werden nach Teamname erfasst, nicht nach Aufstellung.",
+                  )}
+                </p>
               </div>
-            ))}
-          </div>
-
-          {isOwner && (
-            <Button className="futsal-pass-edit" onClick={() => setEditOpen(true)}>
-              <Pencil size={16} />
-              {t("ویرایش پاس", "Pass bearbeiten")}
-            </Button>
-          )}
-        </div>
-      </div>
-
-      {data.form.results.length > 0 && (
-        <div className="futsal-pass-form">
-          <div className="futsal-pass-form-title">{t("فرم ۵ بازی آخر", "Form der letzten 5 Spiele")}</div>
-          <div className="futsal-pass-badges">
-            {data.form.results.map((r, i) => (
-              <span key={i} className={`futsal-pass-badge ${r === "W" ? "win" : r === "D" ? "draw" : "loss"}`}>
-                {r}
-              </span>
-            ))}
-          </div>
-          <div className="futsal-pass-form-rows">
-            <span>
-              {t("۵ بازی آخر", "Letzte 5 Spiele")}:{" "}
-              <strong dir="ltr">
-                {fa(data.form.wins)}W {fa(data.form.draws)}D {fa(data.form.losses)}L
-              </strong>
-            </span>
-            <span>
-              {t("گل در ۵ بازی آخر", "Tore in den letzten 5")}: <strong>{fa(data.form.goalsLast5)}</strong>
-            </span>
-            <span>
-              {t("فرم فعلی", "Aktuelle Form")}:{" "}
-              <strong className="futsal-pass-form-good">
-                {data.form.wins >= 3
-                  ? t("عالی", "Ausgezeichnet")
-                  : t("خوب", "Gut")}
-              </strong>
-            </span>
-          </div>
-          <p className="futsal-pass-form-note">
-            {t(
-              "فقط بازی‌هایی که در تایمر گل زده‌ای؛ برد تیم‌ها بر اساس نام تیم ثبت می‌شود، نه ترکیب بازیکنان.",
-              "Nur Spiele, in denen du im Timer getroffen hast – Siege werden nach Teamname erfasst, nicht nach Aufstellung.",
             )}
-          </p>
-        </div>
-      )}
 
-      {isOwner && (
-        <EditPassDrawer
-          open={editOpen}
-          onClose={() => setEditOpen(false)}
-          data={data}
-          onSaved={() => {
-            setEditOpen(false);
-            qc.invalidateQueries({ queryKey: ["pass", playerId] });
-            qc.invalidateQueries({ queryKey: ["team"] });
-          }}
-        />
-      )}
+            {isOwner && (
+              <button type="button" className="futsal-pass-edit" onClick={() => setEditOpen(true)}>
+                <Pencil size={16} />
+                <span dir="ltr">Edit Pass</span> / {t("ویرایش کارت", "Pass bearbeiten")}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {isOwner && (
+          <EditPassDrawer
+            open={editOpen}
+            onClose={() => setEditOpen(false)}
+            data={data}
+            onSaved={() => {
+              setEditOpen(false);
+              qc.invalidateQueries({ queryKey: ["pass", playerId] });
+              qc.invalidateQueries({ queryKey: ["team"] });
+            }}
+          />
+        )}
+      </div>
     </div>
   );
 }
 
 function StatCard({
   color,
+  en,
   label,
   value,
   dir,
 }: {
   color: string;
+  en: string;
   label: string;
   value: string;
   dir?: "ltr";
@@ -298,6 +318,9 @@ function StatCard({
       <strong style={{ color }} dir={dir}>
         {value}
       </strong>
+      <span className="futsal-pass-stat-en" dir="ltr">
+        {en}
+      </span>
       <span>{label}</span>
     </div>
   );
@@ -377,6 +400,15 @@ function PortraitColumn({
         onPointerMove={onPointerMove}
         onPointerLeave={resetTilt}
       >
+        <div className="futsal-pass-shield" aria-hidden="true">
+          <svg viewBox="0 0 100 120" fill="none">
+            <path
+              d="M50 4 L92 18 V62 C92 92 74 108 50 116 C26 108 8 92 8 62 V18 Z"
+              stroke="rgba(148,163,184,0.35)"
+              strokeWidth="2"
+            />
+          </svg>
+        </div>
         <div className="futsal-pass-glow" aria-hidden="true" />
         {avatarUrl ? (
           <img
