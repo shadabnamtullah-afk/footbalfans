@@ -19,12 +19,15 @@ import {
   Download,
   Share,
   X,
+  Moon,
+  Sun,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { signOut } from "@/lib/team/functions";
 import { teamOptions } from "@/lib/team/queries";
 import { dateFa } from "@/lib/team/rules";
 import { useLang, setLang, useT } from "@/lib/team/i18n";
+import { useTheme } from "@/lib/team/theme";
 import { Brand, Avatar } from "./shared";
 
 interface BeforeInstallPromptEvent extends Event {
@@ -50,6 +53,7 @@ export function TeamLayout() {
   const path = useLocation({ select: (s) => s.pathname });
   const lang = useLang();
   const t = useT();
+  const [theme, toggleTheme] = useTheme();
   const current = navItems.find((i) => i.to === path);
 
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -185,6 +189,20 @@ export function TeamLayout() {
                 <span>{t("نصب اپ", "App")}</span>
               </Button>
             )}
+
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={toggleTheme}
+              aria-label={
+                theme === "dark" ? t("حالت روشن", "Hellmodus") : t("حالت تیره", "Dunkelmodus")
+              }
+              title={
+                theme === "dark" ? t("حالت روشن", "Hellmodus") : t("حالت تیره", "Dunkelmodus")
+              }
+            >
+              {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+            </Button>
 
             <Button
               variant="outline"

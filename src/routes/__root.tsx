@@ -13,6 +13,7 @@ import { useEffect, type ReactNode } from "react";
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { initLang } from "../lib/team/i18n";
+import { initTheme } from "../lib/team/theme";
 
 function NotFoundComponent() {
   return (
@@ -120,6 +121,13 @@ function RootShell({ children }: { children: ReactNode }) {
     <html lang="fa" dir="rtl">
       <head>
         <HeadContent />
+        {/* حالت تیره را پیش از نقاشی صفحه اعمال کن تا چشمک روشن نزنیم. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html:
+              "try{var t=localStorage.getItem('footballfans-theme');if(t!=='dark'&&t!=='light'){t=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}if(t==='dark')document.documentElement.classList.add('dark')}catch(e){}",
+          }}
+        />
       </head>
       <body>
         {children}
@@ -134,6 +142,7 @@ function RootComponent() {
 
   useEffect(() => {
     initLang();
+    initTheme();
     // Offline support is best-effort: the app works without a Service Worker.
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});

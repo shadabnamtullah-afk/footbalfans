@@ -55,6 +55,34 @@
   --shadow-card: 0 1px 2px oklch(0.2 0.02 170 / 0.04), 0 8px 24px oklch(0.2 0.02 170 / 0.05);
   --shadow-green: 0 4px 16px oklch(0.55 0.145 163 / 0.15);
 }
+/* حالت تیره — همان توکن‌ها، فقط رنگ‌ها تیره می‌شوند؛ سبز اصلی حفظ می‌شود. */
+.dark {
+  color-scheme: dark;
+  --background: oklch(0.21 0.018 255);
+  --foreground: oklch(0.93 0.008 255);
+  --card: oklch(0.265 0.018 255);
+  --primary: oklch(0.62 0.15 163);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.3 0.012 165);
+  --muted: oklch(0.28 0.012 170);
+  --muted-foreground: oklch(0.71 0.015 252);
+  --accent: oklch(0.3 0.035 163);
+  --destructive: oklch(0.65 0.19 26);
+  --border: oklch(0.35 0.012 170);
+  --sidebar: oklch(0.17 0.022 253);
+  --sidebar-foreground: oklch(0.82 0.015 251);
+  --gold: oklch(0.8 0.14 85);
+  --hero-foreground: oklch(1 0 0);
+  --shadow-panel: 0 8px 32px oklch(0 0 0 / 0.45);
+  --shadow-card: 0 1px 2px oklch(0 0 0 / 0.3), 0 8px 24px oklch(0 0 0 / 0.35);
+  --shadow-green: 0 4px 16px oklch(0.55 0.145 163 / 0.25);
+}
+.dark .podium .medal-silver {
+  color: #cbd5e1;
+}
+.dark .podium .medal-bronze {
+  color: #d97706;
+}
 @layer base {
   * {
     border-color: var(--border);
