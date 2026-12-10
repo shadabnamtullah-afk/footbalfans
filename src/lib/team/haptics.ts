@@ -1,6 +1,6 @@
-// Very light tap: 10ms, for essential buttons.
+// Tap: 30ms, for essential buttons.
 export function triggerHapticFeedback() {
-  if (typeof navigator !== "undefined") navigator.vibrate?.(10);
+  if (typeof navigator !== "undefined") navigator.vibrate?.(30);
 }
 export const triggerLightTap = triggerHapticFeedback;
 
