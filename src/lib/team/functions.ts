@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authSchema, pinSchema, type Member } from "./rules";
+import type { Json } from "@/integrations/supabase/types";
 import { applyOp, emptyTimer, timerOpSchema, type TimerState } from "./timer";
 const id = z.string().uuid();
 export const getCurrentMember = createServerFn({ method: "GET" }).handler(async () => {
@@ -204,7 +205,7 @@ export const teamAction = createServerFn({ method: "POST" })
     const recordAudit = async (
       action: string,
       targetUserId?: string | null,
-      detail?: Record<string, unknown> | null,
+      detail?: Json | null,
     ) => {
       try {
         await supabaseAdmin.from("admin_audit_log").insert({
@@ -221,7 +222,7 @@ export const teamAction = createServerFn({ method: "POST" })
     let audit: {
       action: string;
       targetUserId?: string | null;
-      detail?: Record<string, unknown> | null;
+      detail?: Json | null;
     } | null = null;
     let result;
     const admin = () => {
@@ -509,7 +510,7 @@ export type AuditLogEntry = {
   actor_id: string;
   action: string;
   target_user_id: string | null;
-  detail: Record<string, unknown> | null;
+  detail: Json | null;
   created_at: string;
 };
 export const getAuditLog = createServerFn({ method: "GET" }).handler(async () => {

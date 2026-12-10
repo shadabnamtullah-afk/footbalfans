@@ -426,7 +426,7 @@ export function MatchesPage() {
                 {r.players.length > 0 && (
                   <div className="avatar-stack roster-stack">
                     {r.players.slice(0, 8).map((p) => (
-                      <Link key={p.user_id} to={`/pass/${p.user_id}`} className="pass-link" aria-label={data.members.find((m) => m.id === p.user_id)?.full_name}><Avatar member={data.members.find((m) => m.id === p.user_id)} /></Link>
+                      <Link key={p.user_id} to="/pass/$playerId" params={{ playerId: p.user_id }} className="pass-link" aria-label={data.members.find((m) => m.id === p.user_id)?.full_name}><Avatar member={data.members.find((m) => m.id === p.user_id)} /></Link>
                     ))}
                     {r.players.length > 8 && (
                       <span className="avatar avatar-more">+{fa(r.players.length - 8)}</span>
@@ -437,7 +437,7 @@ export function MatchesPage() {
                   {r.players.map((p) => {
                     const u = data.members.find((m) => m.id === p.user_id);
                     return (
-                      <Link to={`/pass/${p.user_id}`} className="player-pill" key={p.user_id}>
+                      <Link to="/pass/$playerId" params={{ playerId: p.user_id }} className="player-pill" key={p.user_id}>
                         <Avatar member={u} />
                         {u?.full_name}
                       </Link>
@@ -452,7 +452,7 @@ export function MatchesPage() {
                     <div className="roster-title">{t("لیست انتظار", "Warteliste")} · {fa(r.waitlist.length)}</div>
                     <div className="roster-players">
                       {r.waitlist.map((p) => (
-                        <Link to={`/pass/${p.user_id}`} className="player-pill" key={p.user_id}>
+                        <Link to="/pass/$playerId" params={{ playerId: p.user_id }} className="player-pill" key={p.user_id}>
                           {data.members.find((m) => m.id === p.user_id)?.full_name}
                         </Link>
                       ))}
@@ -599,7 +599,7 @@ export function Dashboard() {
                 <RsvpButtons match={next} />
                 <div className="avatar-stack">
                   {r?.players.slice(0, 4).map((p) => (
-                    <Link key={p.user_id} to={`/pass/${p.user_id}`} className="pass-link" aria-label={data.members.find((m) => m.id === p.user_id)?.full_name}><Avatar member={data.members.find((m) => m.id === p.user_id)} /></Link>
+                    <Link key={p.user_id} to="/pass/$playerId" params={{ playerId: p.user_id }} className="pass-link" aria-label={data.members.find((m) => m.id === p.user_id)?.full_name}><Avatar member={data.members.find((m) => m.id === p.user_id)} /></Link>
                   ))}
                 </div>
                 <span className="banner-chip">{fa(r?.players.length ?? 0)} {t("هم‌تیمی آماده‌اند", "Teammitglieder sind dabei")}</span>
@@ -754,9 +754,9 @@ export function Dashboard() {
                     <span className={`row-rank${i < 3 ? " top" : ""}`}>
                       {i === 0 ? <Trophy size={18} /> : fa(i + 1)}
                     </span>
-                    <Link to={`/pass/${s.id}`} className="pass-link" aria-label={data.members.find((m) => m.id === s.id)?.full_name}><Avatar member={data.members.find((m) => m.id === s.id)} /></Link>
+                    <Link to="/pass/$playerId" params={{ playerId: s.id }} className="pass-link" aria-label={data.members.find((m) => m.id === s.id)?.full_name}><Avatar member={data.members.find((m) => m.id === s.id)} /></Link>
                     <div className="list-row-body">
-                      <Link to={`/pass/${s.id}`} className="pass-name"><strong>{data.members.find((m) => m.id === s.id)?.full_name}</strong></Link>
+                      <Link to="/pass/$playerId" params={{ playerId: s.id }} className="pass-name"><strong>{data.members.find((m) => m.id === s.id)?.full_name}</strong></Link>
                       <small>{positionLabel(data.members.find((m) => m.id === s.id)?.position ?? "", t)}</small>
                     </div>
                     <div className="row-value">
@@ -832,9 +832,9 @@ export function LeaderboardPage() {
             <span className="row-rank top">
               <Goal size={18} />
             </span>
-            <Link to={`/pass/${playerOfTheWeekMember.id}`} className="pass-link" aria-label={playerOfTheWeekMember.full_name}><Avatar large member={playerOfTheWeekMember} /></Link>
+            <Link to="/pass/$playerId" params={{ playerId: playerOfTheWeekMember.id }} className="pass-link" aria-label={playerOfTheWeekMember.full_name}><Avatar large member={playerOfTheWeekMember} /></Link>
             <div className="list-row-body">
-              <Link to={`/pass/${playerOfTheWeekMember.id}`} className="pass-name"><strong>{playerOfTheWeekMember.full_name}</strong></Link>
+              <Link to="/pass/$playerId" params={{ playerId: playerOfTheWeekMember.id }} className="pass-name"><strong>{playerOfTheWeekMember.full_name}</strong></Link>
               <small>{t("بازیکن هفته", "Spieler:in der Woche")} · {t("بهترین گلزن این هفته", "Top-Torschütze:in diese Woche")}</small>
             </div>
             <div className="row-value">
@@ -855,9 +855,9 @@ export function LeaderboardPage() {
           <div className={`podium podium-${i + 1}`} key={s.id}>
             <Trophy className={`medal medal-${i === 0 ? "gold" : i === 1 ? "silver" : "bronze"}`} />
             <div>
-              <Link to={`/pass/${s.id}`} className="pass-link" aria-label={data.members.find((m) => m.id === s.id)?.full_name}><Avatar large member={data.members.find((m) => m.id === s.id)} /></Link>
+              <Link to="/pass/$playerId" params={{ playerId: s.id }} className="pass-link" aria-label={data.members.find((m) => m.id === s.id)?.full_name}><Avatar large member={data.members.find((m) => m.id === s.id)} /></Link>
             </div>
-            <Link to={`/pass/${s.id}`} className="pass-name"><strong>{data.members.find((m) => m.id === s.id)?.full_name}</strong></Link>
+            <Link to="/pass/$playerId" params={{ playerId: s.id }} className="pass-name"><strong>{data.members.find((m) => m.id === s.id)?.full_name}</strong></Link>
             <small>{t("رتبه", "Platz")} {fa(i + 1)}</small>
             <p>
               {fa(s.games)} <small>{t("بازی", "Spiele")}</small>
@@ -873,9 +873,9 @@ export function LeaderboardPage() {
           return (
             <div className="list-row" key={s.id}>
               <span className={`row-rank${i < 3 ? " top" : ""}`}>{fa(i + 1)}</span>
-              <Link to={`/pass/${s.id}`} className="pass-link" aria-label={data.members.find((m) => m.id === s.id)?.full_name}><Avatar member={data.members.find((m) => m.id === s.id)} /></Link>
+              <Link to="/pass/$playerId" params={{ playerId: s.id }} className="pass-link" aria-label={data.members.find((m) => m.id === s.id)?.full_name}><Avatar member={data.members.find((m) => m.id === s.id)} /></Link>
               <div className="list-row-body">
-                <Link to={`/pass/${s.id}`} className="pass-name"><strong>{data.members.find((m) => m.id === s.id)?.full_name}</strong></Link>
+                <Link to="/pass/$playerId" params={{ playerId: s.id }} className="pass-name"><strong>{data.members.find((m) => m.id === s.id)?.full_name}</strong></Link>
                 <small>{positionLabel(data.members.find((m) => m.id === s.id)?.position ?? "", t)}</small>
                 <div className="progress-track" aria-hidden="true">
                   <div className="progress-fill" style={{ width: `${pct}%` }} />
@@ -902,9 +902,9 @@ export function LeaderboardPage() {
                     <span className={`row-rank${i < 3 ? " top" : ""}`}>
                       {i === 0 ? <Goal size={18} /> : fa(i + 1)}
                     </span>
-                    <Link to={`/pass/${member?.id}`} className="pass-link" aria-label={member?.full_name}><Avatar member={member} /></Link>
+                    <Link to="/pass/$playerId" params={{ playerId: member?.id ?? s.userId }} className="pass-link" aria-label={member?.full_name}><Avatar member={member} /></Link>
                     <div className="list-row-body">
-                      <Link to={`/pass/${member?.id}`} className="pass-name"><strong>{member?.full_name ?? t("بازیکن", "Spieler:in")}</strong></Link>
+                      <Link to="/pass/$playerId" params={{ playerId: member?.id ?? s.userId }} className="pass-name"><strong>{member?.full_name ?? t("بازیکن", "Spieler:in")}</strong></Link>
                       <small>{positionLabel(member?.position ?? "", t)}</small>
                     </div>
                     <div className="row-value">

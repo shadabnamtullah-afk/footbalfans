@@ -79,7 +79,7 @@ function skillLabel(key: StrengthKey, t: (fa: string, de: string) => string) {
 export function FutsalPassCard({ playerId }: { playerId: string }) {
   const t = useT();
   const qc = useQueryClient();
-  const { data } = useQuery(passOptions(playerId));
+  const { data } = useSuspenseQuery(passOptions(playerId));
   const isOwner = data.meId === data.player.id;
   const [editOpen, setEditOpen] = useState(false);
   const goldAura = data.form.wins >= 3 || data.form.goalsLast5 >= 5;
@@ -423,8 +423,11 @@ async function compressImage(file: File, removeBg: boolean): Promise<{ blob: Blo
   try {
     const cutout = await Promise.race([
       (async () => {
-        // @ts-expect-error — @imgly/background-removal is installed only when cutout is enabled (see SUMMARY).
-        const { removeBackground } = await import("@imgly/background-removal");
+        // Optional package, loaded only if installed (kept out of the build graph).
+        const modName = "@imgly/background-removal";
+        const { removeBackground } = (await import(/* @vite-ignore */ modName)) as {
+          removeBackground: (src: Blob | string) => Promise<Blob>;
+        };
         return (await removeBackground(compressed)) as Blob;
       })(),
       new Promise<never>((_resolve, reject) =>

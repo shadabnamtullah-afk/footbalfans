@@ -297,8 +297,9 @@ export function AdminPage() {
       } as Record<string, string>
     )[a] ?? a;
   const auditDetail = (entry: AuditLogEntry) => {
-    const title = entry.detail?.title;
-    const description = entry.detail?.description;
+    const d = (entry.detail && typeof entry.detail === "object" && !Array.isArray(entry.detail) ? entry.detail : {}) as Record<string, unknown>;
+    const title = d["title"];
+    const description = d["description"];
     if (typeof title === "string" && title) return ` · ${title}`;
     if (typeof description === "string" && description) return ` · ${description}`;
     return "";
