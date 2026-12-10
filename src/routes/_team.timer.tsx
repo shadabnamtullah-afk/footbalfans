@@ -241,6 +241,9 @@ function TimerPage() {
   // برنده فقط با دکمه جداگانه 🏆 زیر هر تیم انتخاب می‌شود؛ ضربه روی
   // دکمه تیم فقط تیم گل را انتخاب می‌کند ("" = هنوز هیچی، DRAW = مساوی).
   const [winnerTeam, setWinnerTeam] = useState("");
+  // شیر یا خط، بازی اول مساوی (فقط ۳ تیم): مدیر با سکه تعیین می‌کند
+  // کدام تیم در زمین بماند ("" = هنوز انتخاب نشده).
+  const [coinTossStay, setCoinTossStay] = useState("");
   const [guests, setGuests] = useState<{ id: string; name: string }[]>([]);
   const [guestName, setGuestName] = useState("");
   const [guestGoals, setGuestGoals] = useState<Record<string, { team: string; count: number }>>({});
@@ -353,6 +356,7 @@ function TimerPage() {
   const activeTimerId = activeTimer?.id ?? null;
   useEffect(() => {
     setWinnerTeam("");
+    setCoinTossStay("");
     setGuestGoals({});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [historyLength, activeTimerId]);
@@ -528,6 +532,17 @@ function TimerPage() {
       .filter((g) => g.team === state.teamB)
       .reduce((n, g) => n + g.count, 0);
   const winnerName = winnerTeam === DRAW ? null : winnerTeam || null;
+  // شیر یا خط، بازی اول مساوی (فقط ۳ تیم): تا مدیر با سکه تعیین نکند
+  // کدام تیم بماند، نتیجه ثبت نمی‌شود.
+  const firstGameDraw =
+    historyLength === 0 && state.teams.length === 3 && winnerTeam === DRAW;
+  const needsCoinToss = firstGameDraw && !coinTossStay;
+
+  // پیام بعد از ثبت نتیجه: برنده می‌ماند و با چه کسی بازی بعد را دارد.
+  // فقط وقتی بازی بعدی هنوز شروع نشده نشان داده می‌شود.
+  const lastGame = state.history[state.history.length - 1] ?? null;
+  const nextGameFresh =
+    state.history.length > 0 && !isRunning && remMs >= state.minutes * 60_000 && state.goals.length === 0;
 
   const handleShareToWall = async () => {
     if (state.history.length === 0 || action.isPending) return;
@@ -1167,9 +1182,34 @@ function TimerPage() {
             );
           })}
         </div>
+        {/* پیام چرخش بعد از ثبت نتیجه: برنده می‌ماند و بازی بعد با کیست. */}
+        {nextGameFresh && lastGame && (
+          <div className="text-[11px] font-bold text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/30 px-3 py-1.5 rounded-full break-words whitespace-normal leading-snug">
+            {lastGame.winner === DRAW
+              ? t(`مساوی — ${state.teamA} با ${state.teamB} بازی می‌کنند`, `Unentschieden — ${state.teamA} gegen ${state.teamB}`)
+              : t(
+                  `🏆 ${lastGame.winner} می‌ماند — بازی بعد با ${lastGame.winner === state.teamA ? state.teamB : state.teamA}`,
+                  `🏆 ${lastGame.winner} bleibt — als Nächstes gegen ${lastGame.winner === state.teamA ? state.teamB : state.teamA}`,
+                )}
+          </div>
+        )}
+        {/* صف انتظار: ترتیب کامل — تیم اول همان «نوبت بعدی» است. */}
         {state.queue.length > 0 && (
-          <div className="text-[11px] text-muted-foreground bg-muted px-3 py-1.5 rounded-full break-words whitespace-normal leading-snug">
-            {t("نوبت بعدی:", "Als Nächstes:")} <span className="font-bold text-foreground">{state.queue[0]}</span>
+          <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px]">
+            <span className="text-muted-foreground font-bold">{t("صف انتظار:", "Warteschlange:")}</span>
+            {state.queue.map((q, i) => (
+              <span
+                key={`${q}-${i}`}
+                className={`px-2 py-1 rounded-full font-bold break-words whitespace-normal leading-snug ${
+                  i === 0
+                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/40"
+                    : "bg-muted text-muted-foreground"
+                }`}
+              >
+                {i + 1}. {q}
+                {i === 0 ? ` · ${t("بعدی", "Als Nächstes")}` : ""}
+              </span>
+            ))}
           </div>
         )}
       </div>
@@ -1505,23 +1545,85 @@ function TimerPage() {
                         : t("هنوز برنده‌ای انتخاب نشده — برای ثبت مساوی، دکمه مساوی کنار نام تیم‌ها را بزن.", "Noch kein Gewinner gewählt – für ein Unentschieden den Unentschieden-Knopf neben den Teamnamen drücken.")}
               </p>
             )}
+            {/* شیر یا خط، بازی اول مساوی (فقط ۳ تیم): مدیر با سکه تعیین
+                می‌کند کدام تیم در زمین بماند. */}
+            {remMs === 0 && firstGameDraw && (
+              <div className="bg-amber-500/10 border border-amber-500/40 rounded-xl p-2.5 space-y-2">
+                <p className="text-[11px] font-bold text-amber-700 dark:text-amber-300 text-center">
+                  🪙 {t("بازی اول مساوی شد — شیر یا خط بیندازید؛ مدیر تعیین می‌کند کدام تیم در زمین بماند.", "Erstes Spiel unentschieden – Münze werfen; der Admin bestimmt, welches Team bleibt.")}
+                </p>
+                <div className="flex gap-2">
+                  {[state.teamA, state.teamB].map((team) => (
+                    <Button
+                      key={team}
+                      type="button"
+                      size="sm"
+                      variant={coinTossStay === team ? "default" : "outline"}
+                      className="flex-1 min-w-0"
+                      onClick={() => setCoinTossStay(coinTossStay === team ? "" : team)}
+                    >
+                      <span className="truncate">{team} {t("می‌ماند", "bleibt")}</span>
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            )}
             <Button
               size="lg"
               className="h-12 w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
-              disabled={cmd.isPending || remMs > 0}
+              disabled={cmd.isPending || remMs > 0 || needsCoinToss}
               title={
-                remMs > 0
-                  ? t("نتیجه فقط بعد از سوت پایان (۰۰:۰۰) ثبت می‌شود.", "Das Ergebnis kann erst nach dem Abpfiff (00:00) gespeichert werden.")
-                  : undefined
+                needsCoinToss
+                  ? t("اول با شیر یا خط تعیین کن کدام تیم بماند.", "Bestimme zuerst per Münzwurf, welches Team bleibt.")
+                  : remMs > 0
+                    ? t("نتیجه فقط بعد از سوت پایان (۰۰:۰۰) ثبت می‌شود.", "Das Ergebnis kann erst nach dem Abpfiff (00:00) gespeichert werden.")
+                    : undefined
               }
               onClick={() => {
                 const winner = winnerTeam || (goalsA > goalsB ? state.teamA : goalsB > goalsA ? state.teamB : DRAW);
-                runOp({ op: "result", winner });
+                runOp({
+                  op: "result",
+                  winner,
+                  ...(firstGameDraw && coinTossStay ? { stays: coinTossStay } : {}),
+                });
               }}
             >
               {t("ثبت نتیجه و چرخش تیم‌ها", "Ergebnis speichern & rotieren")}
             </Button>
           </div>
+
+          {/* قوانین بازی — ۳ تیم و ۴ تیم، همان‌طور که تایید شده است. */}
+          <details className="w-full bg-card border rounded-2xl p-3 shadow-sm">
+            <summary className="text-sm font-bold cursor-pointer select-none">
+              📖 {t("قوانین بازی", "Spielregeln")}
+            </summary>
+            <div className="mt-2 space-y-2 text-xs text-muted-foreground leading-relaxed">
+              <p className="font-bold text-foreground">{t("۳ تیم:", "3 Teams:")}</p>
+              <ol className="space-y-1 list-decimal ps-4">
+                <li>{t("دو تیم بازی می‌کنند، تیم سوم منتظر است.", "Zwei Teams spielen, das dritte wartet.")}</li>
+                <li>{t("برنده در زمین می‌ماند.", "Der Gewinner bleibt auf dem Feld.")}</li>
+                <li>{t("بازنده بیرون می‌رود و به آخر صف انتظار می‌رود.", "Der Verlierer geht raus und ans Ende der Warteschlange.")}</li>
+                <li>{t("تیم منتظر با برنده بازی می‌کند.", "Das wartende Team spielt gegen den Gewinner.")}</li>
+                <li>{t("مساوی — با گل یا بدون گل: تیم تازه‌وارد در میدان می‌ماند، تیم دیگر بیرون می‌رود و تیم منتظر با تیم مانده بازی می‌کند.", "Unentschieden – mit oder ohne Tor: Das zuletzt reingekommene Team bleibt auf dem Feld, das andere geht raus, und das wartende Team spielt gegen das bleibende Team.")}</li>
+                <li>{t("تیم جدید که وارد زمین می‌شود، توپ را دارد.", "Das neu reinkommende Team hat den Ball.")}</li>
+                <li>{t("هر بازی ۷ دقیقه است.", "Jedes Spiel dauert 7 Minuten.")}</li>
+                <li>{t("برد ۳ امتیاز، مساوی ۱ امتیاز.", "Sieg 3 Punkte, Unentschieden 1 Punkt.")}</li>
+                <li>{t("بازی اول مساوی شد: شیر یا خط می‌اندازند و مدیر تعیین می‌کند کدام تیم بماند.", "Erstes Spiel unentschieden: Münze werfen, der Admin bestimmt, welches Team bleibt.")}</li>
+              </ol>
+              <p className="font-bold text-foreground">{t("۴ تیم:", "4 Teams:")}</p>
+              <ol className="space-y-1 list-decimal ps-4">
+                <li>{t("دو تیم بازی می‌کنند، دو تیم منتظرند.", "Zwei Teams spielen, zwei warten.")}</li>
+                <li>{t("برنده در زمین می‌ماند.", "Der Gewinner bleibt auf dem Feld.")}</li>
+                <li>{t("بازنده بیرون می‌رود و به آخر صف انتظار می‌رود.", "Der Verlierer geht raus und ans Ende der Warteschlange.")}</li>
+                <li>{t("تیمی که بیشتر منتظر بوده، با برنده بازی می‌کند.", "Das Team, das am längsten gewartet hat, spielt gegen den Gewinner.")}</li>
+                <li>{t("مساوی: هر دو تیم بیرون می‌روند، دو تیم منتظر بازی می‌کنند.", "Unentschieden: Beide Teams gehen raus, die zwei wartenden Teams spielen.")}</li>
+                <li>{t("اگر دو تیم به یک اندازه منتظر بودند، مدیر تعیین می‌کند کدام تیم بیاید.", "Wenn zwei Teams gleich lang gewartet haben, bestimmt der Admin, welches Team reinkommt.")}</li>
+                <li>{t("تیم جدید که وارد زمین می‌شود، توپ را دارد.", "Das neu reinkommende Team hat den Ball.")}</li>
+                <li>{t("هر بازی ۷ دقیقه است.", "Jedes Spiel dauert 7 Minuten.")}</li>
+                <li>{t("برد ۳ امتیاز، مساوی ۱ امتیاز.", "Sieg 3 Punkte, Unentschieden 1 Punkt.")}</li>
+              </ol>
+            </div>
+          </details>
         </>
       ) : (
         <div className="w-full text-center text-xs text-muted-foreground bg-muted/40 border rounded-xl p-3 flex items-center justify-center gap-1.5">

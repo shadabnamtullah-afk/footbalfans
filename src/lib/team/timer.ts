@@ -32,7 +32,7 @@ export const timerOpSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("resetClock") }),
   z.object({ op: z.literal("restart") }),
   z.object({ op: z.literal("testMode"), on: z.boolean() }),
-  z.object({ op: z.literal("result"), winner: z.string() }),
+  z.object({ op: z.literal("result"), winner: z.string(), stays: z.string().optional() }),
   z.object({ op: z.literal("goal"), goal: goalSchema }),
   z.object({ op: z.literal("undo") }),
   z.object({ op: z.literal("newDay") }),
@@ -80,11 +80,34 @@ export function remainingAt(s: TimerCore, now: number) {
   return Math.max(0, s.remainingMs);
 }
 const core = ({ undo: _u, ...c }: TimerState): TimerCore => structuredClone(c);
-/** Rotation after a finished game; 4-team draw sends both teams out. */
-export function rotate(s: TimerCore, winner: string): Pick<TimerCore, "teamA" | "teamB" | "queue" | "longer"> {
+/**
+ * Rotation after a finished game — "winner stays on" (برنده می‌ماند).
+ *
+ * - Win, 3 or 4 teams: the winner STAYS on the pitch in its place; the
+ *   loser goes to the BACK of the waiting queue; the team that has waited
+ *   LONGEST (front of the queue) comes on against the winner.
+ * - Win, 2 teams: same two teams play again (nobody is waiting).
+ * - Draw, 3 teams: the team that came onto the pitch LAST stays on; the
+ *   other team goes off; the waiting team comes on against the team
+ *   that stayed. (`longer` is the team that came on FIRST, so it is the
+ *   one that goes off.) This covers a draw with or without goals — the
+ *   newly-entered team stays either way.
+ * - Draw, 3 teams, FIRST game only: the staying team is NOT auto-picked.
+ *   The two teams toss a coin (شیر یا خط) and the admin picks the staying
+ *   team; pass it as `stays`. Without `stays` the last-on rule above
+ *   applies as a safe fallback.
+ * - Draw, 4 teams: BOTH teams leave (to the back of the queue) and the
+ *   next TWO waiting teams play. (The coin-toss rule does NOT apply to
+ *   4 teams.)
+ * - Draw, 2 teams: same two teams play again. 0-0 counts as a draw.
+ * - Safety: if the queue is empty (corrupt state), the pairing is kept
+ *   instead of producing an undefined team.
+ */
+export function rotate(s: TimerCore, winner: string, stays?: string): Pick<TimerCore, "teamA" | "teamB" | "queue" | "longer"> {
   const { teamA, teamB } = s;
   const queue = [...s.queue];
   if (s.teams.length <= 2) return { teamA, teamB, queue, longer: s.longer };
+  if (queue.length === 0) return { teamA, teamB, queue, longer: s.longer };
   if (winner === DRAW) {
     if (s.teams.length >= 4 && queue.length >= 2) {
       const a = queue.shift()!;
@@ -92,8 +115,14 @@ export function rotate(s: TimerCore, winner: string): Pick<TimerCore, "teamA" | 
       queue.push(teamA, teamB);
       return { teamA: a, teamB: b, queue, longer: a };
     }
-    const leaving = s.longer === teamB ? teamB : teamA;
-    const staying = leaving === teamA ? teamB : teamA;
+    // First game, 3 teams, draw: the admin (coin toss) decides who stays.
+    const staying =
+      s.history.length === 0 && (stays === teamA || stays === teamB)
+        ? stays
+        : s.longer === teamB
+          ? teamA
+          : teamB;
+    const leaving = staying === teamA ? teamB : teamA;
     const next = queue.shift()!;
     queue.push(leaving);
     return leaving === teamA
@@ -147,6 +176,10 @@ export function applyOp(prev: TimerState, op: TimerOp, now: number): TimerState 
     case "result": {
       if (op.winner !== DRAW && op.winner !== s.teamA && op.winner !== s.teamB)
         throw new Error("winner");
+      // First-game draw, 3 teams: the admin's coin-toss pick must be one
+      // of the two teams on the pitch (if given at all).
+      if (op.stays !== undefined && op.stays !== s.teamA && op.stays !== s.teamB)
+        throw new Error("stays");
       // A result may only be recorded once the clock has reached 00:00.
       if (remainingAt(s, now) > 0) throw new Error("notFinished");
       const record: GameRecord = {
@@ -161,7 +194,7 @@ export function applyOp(prev: TimerState, op: TimerOp, now: number): TimerState 
       };
       return {
         ...s,
-        ...rotate(s, op.winner),
+        ...rotate(s, op.winner, op.stays),
         history: [...s.history, record],
         goals: [],
         running: false,
