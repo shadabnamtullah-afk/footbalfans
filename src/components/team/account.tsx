@@ -11,6 +11,7 @@ import {
   Pencil,
   LockKeyhole,
   Wallet,
+  ClipboardList,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { teamOptions } from "@/lib/team/queries";
@@ -314,6 +315,14 @@ export function AdminPage() {
   return (
     <>
       <Heading title={t("پنل مدیریت", "Admin-Bereich")} subtitle={t("تیم خوب، با همراهی و اعتماد ساخته می‌شود.", "Ein gutes Team entsteht durch Zusammenarbeit und Vertrauen.")} />
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Button variant="outline" asChild>
+          <Link to="/tasks">
+            <ClipboardList />
+            {t("تقسیم کارها", "Aufgaben")}
+          </Link>
+        </Button>
+      </div>
       <div className="filter-tabs">
         <Button
           variant="ghost"

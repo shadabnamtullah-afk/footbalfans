@@ -290,10 +290,10 @@ export function TeamLayout() {
           navItems[0],
           navItems[1],
           navItems[3],
-          navItems[5],
+          navItems[6],
           data.me.role === "admin"
             ? { to: "/admin", fa: "مدیریت", de: "Admin", icon: ShieldCheck }
-            : navItems[6],
+            : navItems[7],
         ].map((i) => (
           <Link
             key={i.to}
