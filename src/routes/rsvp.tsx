@@ -59,6 +59,7 @@ function PublicRsvpPage() {
 
   const shareOnWhatsApp = () => {
     if (!match) return;
+    triggerHapticFeedback();
     const url = window.location.href;
     const text = `⚽ *رای‌گیری بازی هفتگی فوتسال*\n📅 ${dateFa(match.starts_at, true)}\n⏰ ساعت ${timeFa(match.starts_at)}\n📍 ${match.location}\n\nبا حساب خودتان وارد شوید و حاضری را ثبت کنید 👇\n${url}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank");

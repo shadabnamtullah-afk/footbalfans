@@ -24,6 +24,7 @@ import {
   teamAction,
 } from "@/lib/team/functions";
 import { authSchema, TEAM_NAME, type Member } from "@/lib/team/rules";
+import { triggerHapticFeedback } from "@/lib/team/haptics";
 import { localizeError, useLang, useT } from "@/lib/team/i18n";
 import court from "@/assets/futsal-court.jpg.asset.json";
 export function Brand() {
@@ -170,6 +171,7 @@ export function useAction() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (data: Parameters<typeof teamAction>[0]["data"]) => teamAction({ data }),
+    onMutate: () => triggerHapticFeedback(),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["team"] }),
   });
 }

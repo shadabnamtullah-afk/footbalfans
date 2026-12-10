@@ -24,7 +24,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useAction } from "@/components/team/shared";
 import { getTimers, timerCommand } from "@/lib/team/functions";
-import { triggerHapticFeedback } from "@/lib/team/haptics";
+import { startTimerEndAlert, stopTimerEndAlert, triggerHapticFeedback } from "@/lib/team/haptics";
 import { teamOptions } from "@/lib/team/queries";
 import { localizeError, useLang, useT } from "@/lib/team/i18n";
 import {
@@ -143,7 +143,8 @@ function TimerPage() {
   const timersQuery = useQuery({
     queryKey: ["live-timers"],
     queryFn: () => getTimers(),
-    refetchInterval: 2000,
+    refetchInterval: 3000,
+    refetchOnWindowFocus: false,
   });
 
   const cmd = useMutation({
@@ -193,7 +194,10 @@ function TimerPage() {
   }, []);
 
   useEffect(() => {
-    return () => stopWhistle();
+    return () => {
+      stopWhistle();
+      stopTimerEndAlert();
+    };
   }, []);
 
   const remMs = state ? remainingAt(state, now + serverOffset) : 0;
@@ -203,6 +207,7 @@ function TimerPage() {
     if (prevRunningRef.current && state?.running && remMs === 0) {
       setIsWhistling(true);
       playWhistle(true);
+      startTimerEndAlert();
     }
     prevRunningRef.current = isRunning;
   }, [isRunning, remMs, state?.running]);
@@ -244,10 +249,12 @@ function TimerPage() {
 
   const handleStopWhistle = () => {
     stopWhistle();
+    stopTimerEndAlert();
     setIsWhistling(false);
   };
 
   const runOp = (op: TimerOp) => {
+    triggerHapticFeedback();
     if (!activeTimer || !canControl) return;
     handleStopWhistle();
     setSharedSuccess(false);
@@ -692,6 +699,9 @@ function TimerPage() {
   // ==========================================
   return (
     <div className="max-w-md mx-auto flex flex-col items-center gap-3.5 py-3 px-4 select-none">
+      {isWhistling && (
+        <div className="fixed inset-0 pointer-events-none z-50 animate-pulse bg-red-500/25" aria-hidden />
+      )}
       <TimerSwitcher />
       {cmd.error && <p className="w-full text-sm text-destructive text-center" role="alert">{localizeError(cmd.error)}</p>}
 
