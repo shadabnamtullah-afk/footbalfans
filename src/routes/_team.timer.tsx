@@ -1154,10 +1154,21 @@ function TimerPage() {
 
       {canControl ? (
         <>
-          <div className="flex items-center gap-2 w-full">
+          {/* Control row: Start/Restart (flexible) + reset + undo + speaker.
+              All four must stay in ONE row on a phone: the Start button is
+              whitespace-nowrap, so without min-w-0 its minimum content width
+              ("Neu starten" + icon) plus the three icon buttons pushed the
+              last button — the speaker — out past the row/screen edge. The
+              Start button now gets min-w-0 (it shrinks, label truncates),
+              the three icon buttons are fixed identical 56px squares that
+              never shrink, and Undo is always rendered (disabled when there
+              is nothing to undo) so the speaker never jumps when Undo
+              appears/disappears. Same row in every state: running, paused
+              and finished at 00:00. */}
+          <div className="flex items-stretch gap-2 w-full min-w-0">
             <Button
               size="lg"
-              className="flex-1 h-14 text-lg font-bold gap-2"
+              className="flex-1 min-w-0 h-14 text-lg font-bold gap-2"
               variant={isRunning ? "secondary" : "default"}
               disabled={cmd.isPending}
               onClick={() => {
@@ -1180,14 +1191,16 @@ function TimerPage() {
                 runOp({ op: isRunning ? "pause" : "start" });
               }}
             >
-              {isRunning ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
-              {isRunning ? t("توقف", "Pause") : remMs === 0 ? t("شروع دوباره", "Neu starten") : t("شروع", "Start")}
+              {isRunning ? <Pause className="w-5 h-5 shrink-0" /> : <Play className="w-5 h-5 shrink-0" />}
+              <span className="truncate">
+                {isRunning ? t("توقف", "Pause") : remMs === 0 ? t("شروع دوباره", "Neu starten") : t("شروع", "Start")}
+              </span>
             </Button>
 
             <Button
               size="lg"
               variant="outline"
-              className="h-14 px-4"
+              className="h-14 w-14 shrink-0 px-0"
               disabled={cmd.isPending}
               onClick={() => {
                 const full = state.minutes * 60_000;
@@ -1206,30 +1219,30 @@ function TimerPage() {
               <RotateCcw className="w-5 h-5" />
             </Button>
 
-            {state.undo.length > 0 && (
-              <Button
-                size="lg"
-                variant="outline"
-                className="h-14 px-4 text-amber-600 border-amber-500/40"
-                disabled={cmd.isPending}
-                onClick={() => runOp({ op: "undo" })}
-                title={t("بازگشت (Undo)", "Letzte Aktion rückgängig")}
-              >
-                <Undo2 className="w-5 h-5" />
-              </Button>
-            )}
+            {/* Undo is always rendered (disabled when empty) so the speaker
+                button never shifts when Undo appears/disappears. */}
+            <Button
+              size="lg"
+              variant="outline"
+              className="h-14 w-14 shrink-0 px-0 text-amber-600 border-amber-500/40"
+              disabled={cmd.isPending || state.undo.length === 0}
+              onClick={() => runOp({ op: "undo" })}
+              title={t("بازگشت (Undo)", "Letzte Aktion rückgängig")}
+            >
+              <Undo2 className="w-5 h-5 shrink-0" />
+            </Button>
 
             <Button
               size="lg"
               variant="outline"
-              className="h-14 px-4"
+              className="h-14 w-14 shrink-0 px-0"
               onClick={() => {
                 unlockAudio();
                 playWhistle(false);
               }}
               title={t("تست سوت", "Pfeife testen")}
             >
-              <Volume2 className="w-5 h-5" />
+              <Volume2 className="w-5 h-5 shrink-0" />
             </Button>
           </div>
 
