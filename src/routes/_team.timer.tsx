@@ -1055,27 +1055,69 @@ function TimerPage() {
         </Button>
       </div>
 
-      <div className="grid grid-cols-3 items-center w-full bg-card border rounded-3xl p-5 shadow-md text-center">
-        <div>
-          <div className="text-xs text-muted-foreground">{t("تیم اول", "Team 1")}</div>
-          <div className="font-black text-base sm:text-lg break-words whitespace-normal leading-snug mt-1 text-emerald-600">{state.teamA}</div>
-          <div className="text-6xl font-black text-emerald-600 mt-1" dir="ltr">{goalsA}</div>
-        </div>
+      {/* Scoreboard: two equal team columns with a fixed VS badge in the
+          middle. Each side has the same structure (label, name, colour bar,
+          score pill) so a 1-letter name ("ع") and a long name sit on the
+          same baseline and the scores stay aligned. The name area reserves
+          two lines of height, so a short name does not pull its score up.
+          "Als Nächstes" lives in its own full-width row below the grid,
+          so the next team's full name is never squeezed into the narrow
+          middle column. Team names and scores are the real saved values. */}
+      <div className="w-full bg-card border rounded-3xl px-4 py-5 sm:p-5 shadow-md text-center space-y-3">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+          <div className="min-w-0 flex flex-col items-center">
+            <div className="text-xs text-muted-foreground flex items-center gap-1.5">
+              <span className="w-2 h-2 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
+              {t("تیم اول", "Team 1")}
+            </div>
+            <div
+              className="mt-1.5 min-h-[3.25rem] flex items-center justify-center font-black text-lg sm:text-xl break-words whitespace-normal leading-snug text-emerald-600"
+              title={state.teamA}
+            >
+              {state.teamA}
+            </div>
+            <div className="h-1.5 w-12 rounded-full bg-emerald-500" aria-hidden="true" />
+            <div
+              className="mt-2.5 text-6xl font-black tabular-nums text-emerald-600 bg-emerald-500/10 rounded-2xl px-5 py-1"
+              dir="ltr"
+            >
+              {goalsA}
+            </div>
+          </div>
 
-        <div className="flex flex-col items-center">
-          <span className="text-xs font-bold text-muted-foreground">VS</span>
-          {state.queue.length > 0 && (
-            <span className="text-[10px] text-muted-foreground mt-1 bg-muted px-2 py-0.5 rounded-full">
-              {t("نوبت بعدی:", "Als Nächstes:")} {state.queue[0]}
+          <div className="flex flex-col items-center justify-center px-1">
+            <span className="flex h-10 w-10 items-center justify-center rounded-full border bg-muted text-xs font-black text-muted-foreground">
+              VS
             </span>
-          )}
+          </div>
+
+          <div className="min-w-0 flex flex-col items-center">
+            <div className="text-xs text-muted-foreground flex items-center gap-1.5">
+              <span className="w-2 h-2 shrink-0 rounded-full bg-sky-500" aria-hidden="true" />
+              {t("تیم دوم", "Team 2")}
+            </div>
+            <div
+              className="mt-1.5 min-h-[3.25rem] flex items-center justify-center font-black text-lg sm:text-xl break-words whitespace-normal leading-snug text-sky-600"
+              title={state.teamB}
+            >
+              {state.teamB}
+            </div>
+            <div className="h-1.5 w-12 rounded-full bg-sky-500" aria-hidden="true" />
+            <div
+              className="mt-2.5 text-6xl font-black tabular-nums text-sky-600 bg-sky-500/10 rounded-2xl px-5 py-1"
+              dir="ltr"
+            >
+              {goalsB}
+            </div>
+          </div>
         </div>
 
-        <div>
-          <div className="text-xs text-muted-foreground">{t("تیم دوم", "Team 2")}</div>
-          <div className="font-black text-base sm:text-lg break-words whitespace-normal leading-snug mt-1 text-sky-600">{state.teamB}</div>
-          <div className="text-6xl font-black text-sky-600 mt-1" dir="ltr">{goalsB}</div>
-        </div>
+        {state.queue.length > 0 && (
+          <div className="text-[11px] text-muted-foreground bg-muted px-3 py-1.5 rounded-full break-words whitespace-normal leading-snug">
+            {t("نوبت بعدی:", "Als Nächstes:")}{" "}
+            <span className="font-bold text-foreground">{state.queue[0]}</span>
+          </div>
+        )}
       </div>
 
       <div
@@ -1199,20 +1241,31 @@ function TimerPage() {
             {/* Team A — Draw — Team B in one row. The base Button class is
                 whitespace-nowrap, so names get whitespace-normal + wrapping
                 here; a long team name must never clip to a single letter.
-                Tapping a team picks ONLY the goal team; the winner is
-                picked only with the separate 🏆 button underneath it. */}
+                Tapping a team picks ONLY the goal team. The winner is
+                picked only with the small control underneath it — and only
+                the picked team ever shows the 🏆 Gewinner badge. The other
+                side shows a quiet neutral "choose as winner" action (no
+                trophy emoji, no "?"), so there is never a second badge to
+                confuse it with. Tapping the badged team again, or Draw,
+                clears the pick. */}
             <div className="grid grid-cols-[1fr_auto_1fr] gap-2 items-stretch">
               {[state.teamA, state.teamB].map((team, idx) => {
                 const selected = (goalTeam || state.teamA) === team;
                 const isWinner = winnerTeam === team;
+                // Goal-team button in the team's own colour, matching the
+                // scoreboard (emerald = Team 1, sky = Team 2).
+                const teamColour =
+                  idx === 0
+                    ? "bg-emerald-600 hover:bg-emerald-700"
+                    : "bg-sky-600 hover:bg-sky-700";
                 const cell = (
                   <div key={team} className="flex flex-col gap-1.5">
                     <Button
                       className={`min-h-14 h-auto py-2.5 px-2 font-bold text-sm whitespace-normal flex-col gap-1 text-center ${
                         selected
-                          ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                          ? `${teamColour} text-white`
                           : "bg-background hover:bg-muted"
-                      } ${isWinner ? "ring-2 ring-amber-400" : ""}`}
+                      }`}
                       variant={selected ? "default" : "outline"}
                       title={team}
                       onClick={() => {
@@ -1225,16 +1278,30 @@ function TimerPage() {
                     <Button
                       size="sm"
                       variant={isWinner ? "default" : "outline"}
-                      className={`h-9 font-bold gap-1 text-xs ${
-                        isWinner ? "bg-amber-400 hover:bg-amber-500 text-amber-950 border-amber-400" : ""
+                      className={`h-9 font-bold gap-1.5 text-xs ${
+                        isWinner
+                          ? "bg-amber-400 hover:bg-amber-500 text-amber-950 border-amber-400"
+                          : "text-muted-foreground"
                       }`}
-                      title={t("انتخاب این تیم به‌عنوان برنده", "Dieses Team als Gewinner wählen")}
+                      title={
+                        isWinner
+                          ? t("برنده انتخاب شده — برای لغو دوباره بزن", "Gewinner ausgewählt – erneut tippen zum Aufheben")
+                          : t("انتخاب این تیم به‌عنوان برنده", "Dieses Team als Gewinner wählen")
+                      }
+                      aria-pressed={isWinner}
                       onClick={() => {
                         triggerHapticFeedback();
                         setWinnerTeam(isWinner ? "" : team);
                       }}
                     >
-                      🏆 {isWinner ? t("برنده", "Gewinner") : t("برنده؟", "Gewinner?")}
+                      {isWinner ? (
+                        <>🏆 {t("برنده", "Gewinner")}</>
+                      ) : (
+                        <>
+                          <Trophy className="w-3.5 h-3.5" />
+                          {t("انتخاب به‌عنوان برنده", "Als Gewinner wählen")}
+                        </>
+                      )}
                     </Button>
                   </div>
                 );
