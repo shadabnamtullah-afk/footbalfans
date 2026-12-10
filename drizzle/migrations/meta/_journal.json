@@ -15,6 +15,13 @@
       "when": 1796741400904,
       "tag": "0001_team_tasks_and_live_timers",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796909204068,
+      "tag": "0002_pin_lock_5_and_admin_audit_log",
+      "breakpoints": true
     }
   ]
 }
