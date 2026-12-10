@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -485,6 +485,25 @@ export function Dashboard() {
     .filter((m) => new Date(m.starts_at) > new Date())
     .sort((a, b) => a.starts_at.localeCompare(b.starts_at))[0];
   const r = next ? roster(next) : null;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  // Countdown to the next match start (ISO instant; diff vs now is timezone-safe,
+  // the displayed date/time itself is already Europe/Berlin via dateFa/timeFa).
+  const countdown = next
+    ? (() => {
+        const diff = Math.max(0, new Date(next.starts_at).getTime() - now);
+        return {
+          days: Math.floor(diff / 86_400_000),
+          hours: Math.floor(diff / 3_600_000) % 24,
+          minutes: Math.floor(diff / 60_000) % 60,
+          seconds: Math.floor(diff / 1_000) % 60,
+          started: diff === 0,
+        };
+      })()
+    : null;
   const stats = [...data.summary.stats].sort((a, b) => b.games - a.games);
   const my = data.summary.stats.find((s) => s.id === data.me.id);
   const announcements = data.posts.filter((p) => p.kind === "announcement").slice(0, 2);
@@ -524,6 +543,35 @@ export function Dashboard() {
                   {next.location}
                 </span>
               </div>
+              {countdown && (
+                <div className="countdown" aria-label={t("شمارش معکوس تا شروع بازی", "Countdown bis zum Spielbeginn")}>
+                  {countdown.started ? (
+                    <span>
+                      <strong>●</strong>
+                      {t("بازی شروع شده", "Das Spiel hat begonnen")}
+                    </span>
+                  ) : (
+                    <>
+                      <span>
+                        <strong>{fa(countdown.days)}</strong>
+                        {t("روز", "Tage")}
+                      </span>
+                      <span>
+                        <strong>{fa(countdown.hours)}</strong>
+                        {t("ساعت", "Std.")}
+                      </span>
+                      <span>
+                        <strong>{fa(countdown.minutes)}</strong>
+                        {t("دقیقه", "Min.")}
+                      </span>
+                      <span>
+                        <strong>{fa(countdown.seconds)}</strong>
+                        {t("ثانیه", "Sek.")}
+                      </span>
+                    </>
+                  )}
+                </div>
+              )}
               <div className="banner-bottom">
                 <RsvpButtons match={next} />
                 <div className="avatar-stack">

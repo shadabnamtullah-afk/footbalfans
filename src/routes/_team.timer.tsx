@@ -769,11 +769,11 @@ function TimerPage() {
         </Button>
       </div>
 
-      <div className="grid grid-cols-3 items-center w-full bg-card border rounded-2xl p-3 shadow-sm text-center">
+      <div className="grid grid-cols-3 items-center w-full bg-card border rounded-3xl p-5 shadow-md text-center">
         <div>
           <div className="text-xs text-muted-foreground">{t("تیم اول", "Team 1")}</div>
-          <div className="font-black text-base truncate mt-0.5">{state.teamA}</div>
-          <div className="text-2xl font-black text-primary mt-1">{goalsA}</div>
+          <div className="font-black text-lg truncate mt-1 text-emerald-600">{state.teamA}</div>
+          <div className="text-6xl font-black text-emerald-600 mt-1" dir="ltr">{goalsA}</div>
         </div>
 
         <div className="flex flex-col items-center">
@@ -787,13 +787,13 @@ function TimerPage() {
 
         <div>
           <div className="text-xs text-muted-foreground">{t("تیم دوم", "Team 2")}</div>
-          <div className="font-black text-base truncate mt-0.5">{state.teamB}</div>
-          <div className="text-2xl font-black text-primary mt-1">{goalsB}</div>
+          <div className="font-black text-lg truncate mt-1 text-sky-600">{state.teamB}</div>
+          <div className="text-6xl font-black text-sky-600 mt-1" dir="ltr">{goalsB}</div>
         </div>
       </div>
 
       <div
-        className={`w-48 h-48 rounded-full border-8 flex flex-col items-center justify-center shadow-md transition-colors ${
+        className={`w-56 h-56 rounded-full border-8 flex flex-col items-center justify-center shadow-md transition-colors ${
           remMs === 0
             ? "border-destructive bg-destructive/10 text-destructive animate-pulse"
             : isRunning
@@ -801,7 +801,7 @@ function TimerPage() {
             : "border-muted bg-card text-foreground"
         }`}
       >
-        <span className="text-5xl font-black tracking-wider" dir="ltr">
+        <span className="text-6xl font-black tracking-wider" dir="ltr">
           {formattedTime}
         </span>
         <span className="text-xs text-muted-foreground mt-2">
@@ -826,7 +826,7 @@ function TimerPage() {
           <div className="flex items-center gap-2 w-full">
             <Button
               size="lg"
-              className="flex-1 h-12 text-base font-bold gap-2"
+              className="flex-1 h-14 text-lg font-bold gap-2"
               variant={isRunning ? "secondary" : "default"}
               disabled={cmd.isPending}
               onClick={() => {
@@ -841,7 +841,7 @@ function TimerPage() {
             <Button
               size="lg"
               variant="outline"
-              className="h-12 px-3.5"
+              className="h-14 px-4"
               disabled={cmd.isPending}
               onClick={() => runOp({ op: "resetClock" })}
               title={t("ریست زمان", "Zeit zurücksetzen")}
@@ -853,7 +853,7 @@ function TimerPage() {
               <Button
                 size="lg"
                 variant="outline"
-                className="h-12 px-3.5 text-amber-600 border-amber-500/40"
+                className="h-14 px-4 text-amber-600 border-amber-500/40"
                 disabled={cmd.isPending}
                 onClick={() => runOp({ op: "undo" })}
                 title={t("بازگشت (Undo)", "Letzte Aktion rückgängig")}
@@ -865,7 +865,7 @@ function TimerPage() {
             <Button
               size="lg"
               variant="outline"
-              className="h-12 px-3.5"
+              className="h-14 px-4"
               onClick={() => playWhistle(false)}
               title={t("تست سوت", "Pfeife testen")}
             >
