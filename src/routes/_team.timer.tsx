@@ -1,3 +1,10 @@
+// ============================================================
+// تایمر زنده — بازنویسی کامل (Push 16)
+// Rewritten from scratch: one calm page, three views (setup / match /
+// summary), all secondary controls behind a single gear button.
+// Server logic lives in src/lib/team/timer.ts + functions.ts and is
+// untouched — this file only renders it.
+// ============================================================
 import { useState, useEffect, useRef } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -43,9 +50,10 @@ export const Route = createFileRoute("/_team/timer")({
   component: TimerPage,
 });
 
-// ==========================================
-// ۱. صدای سوت داور ممتد (تا زمان قطع دستی)
-// ==========================================
+// ------------------------------------------------------------
+// صدای سوت — AudioContext فقط با ژست کاربر باز می‌شود تا سوت
+// در ۰۰:۰۰ در iOS هم پخش شود. همه‌چیز best-effort است.
+// ------------------------------------------------------------
 let activeWhistleInterval: ReturnType<typeof setInterval> | null = null;
 let activeAudioCtx: AudioContext | null = null;
 let unlockedAudioCtx: AudioContext | null = null;
@@ -82,7 +90,6 @@ function stopWhistle() {
 
 function playWhistle(loopUntilStopped = false) {
   stopWhistle();
-
   try {
     // Prefer the context unlocked by the first Start tap; otherwise create one.
     const ctx =
@@ -137,7 +144,6 @@ function playWhistle(loopUntilStopped = false) {
     };
 
     triggerPattern();
-
     if (loopUntilStopped) {
       activeWhistleInterval = setInterval(triggerPattern, 2500);
     }
@@ -161,9 +167,33 @@ const GAME_NAMES: [string, string][] = [
   ["بازی دوازدهم", "Spiel 12"],
 ];
 
-// ==========================================
-// ۲. کامپوننت اصلی تایمر زنده چندگانه
-// ==========================================
+// ------------------------------------------------------------
+// رنگ تیم‌ها — بر اساس جایگاه، نه نام. تیم ۱ سبز، تیم ۲ قرمز
+// (تیم دوم کاربر «تیم قرمز» نام دارد؛ قبلاً آبی نشان داده می‌شد).
+// ------------------------------------------------------------
+const TEAM_STYLE = [
+  {
+    dot: "bg-emerald-500",
+    bar: "bg-emerald-500",
+    text: "text-emerald-600 dark:text-emerald-400",
+    pill: "bg-emerald-500/10",
+    button: "bg-emerald-600 hover:bg-emerald-700",
+  },
+  {
+    dot: "bg-red-500",
+    bar: "bg-red-500",
+    text: "text-red-600 dark:text-red-400",
+    pill: "bg-red-500/10",
+    button: "bg-red-600 hover:bg-red-700",
+  },
+] as const;
+
+type View = "auto" | "setup" | "summary" | "match";
+type MemberLike = { id: string; full_name: string; jersey_number?: number | null };
+
+// ============================================================
+// کامپوننت اصلی
+// ============================================================
 function TimerPage() {
   const qc = useQueryClient();
   const action = useAction();
@@ -171,112 +201,99 @@ function TimerPage() {
   const t = useT();
   const { data: teamData } = useSuspenseQuery(teamOptions);
 
+  // --- داده زنده: SSE مسیر اصلی است؛ نظرسنجی فقط پشتیبان است و
+  // وقتی بازی در حال اجراست کاملاً خاموش می‌شود (شمارش معکوس
+  // سمت کاربر از endsAt حساب می‌شود).
   const timersQuery = useQuery({
     queryKey: ["live-timers"],
     queryFn: () => getTimers(),
-    // SSE (layout) is the live path and invalidates live-timers on every
-    // change; the poll below is only a fallback. While a game is running
-    // the countdown is computed client-side from endsAt, so no poll is
-    // needed at all — poll every 3s only while idle, so a game started on
-    // another phone still appears promptly if SSE ever drops.
     refetchInterval: (data) =>
-      (data?.timers ?? []).some((t) => t.state?.running) ? false : 3000,
+      (data?.timers ?? []).some((x) => x.state?.running) ? false : 3000,
     refetchOnWindowFocus: false,
   });
 
   const cmd = useMutation({
     mutationFn: (data: Parameters<typeof timerCommand>[0]["data"]) => timerCommand({ data }),
-    // The leaderboard reads ["team", "timers"], so a goal/result must
-    // refresh it too — otherwise it stays stale for up to 30s.
+    // لیدربورد از ["team", "timers"] می‌خواند — گل/نتیجه باید آن را هم
+    // تازه کند، وگرنه تا ۳۰ ثانیه قدیمی می‌ماند.
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["live-timers"] });
       qc.invalidateQueries({ queryKey: ["team", "timers"] });
     },
   });
 
+  const timers = timersQuery.data?.timers ?? [];
+  const canControl = timersQuery.data?.canControl ?? false;
+  const isAdmin = teamData.me.role === "admin";
+
+  // --- وضعیت محلی
   const [selectedTimerId, setSelectedTimerId] = useState<string | null>(null);
   const [newTimerName, setNewTimerName] = useState("");
   const [showCreateTimer, setShowCreateTimer] = useState(false);
-
-  const [view, setView] = useState<"auto" | "setup" | "summary" | "match">("auto");
+  const [showSettings, setShowSettings] = useState(false);
+  const [view, setView] = useState<View>("auto");
   const [minutesInput, setMinutesInput] = useState(7);
-  const [teamInputs, setTeamInputs] = useState(() => [t("تیم قرمز", "Team Rot"), t("تیم آبی", "Team Blau"), "", ""]);
-
+  // پیش‌فرض‌ها با رنگ جایگاه‌ها می‌خوانند: تیم ۱ سبز، تیم ۲ قرمز.
+  const [teamInputs, setTeamInputs] = useState(() => [t("تیم سبز", "Team Grün"), t("تیم قرمز", "Team Rot"), "", ""]);
   const [goalPlayerId, setGoalPlayerId] = useState("");
   const [goalTeam, setGoalTeam] = useState("");
   const [goalSearch, setGoalSearch] = useState("");
-  // Winner is picked ONLY via the separate 🏆 button under a team — tapping
-  // a team button selects just the goal team ("" = none yet, DRAW = draw).
+  // برنده فقط با دکمه جداگانه 🏆 زیر هر تیم انتخاب می‌شود؛ ضربه روی
+  // دکمه تیم فقط تیم گل را انتخاب می‌کند ("" = هنوز هیچی، DRAW = مساوی).
   const [winnerTeam, setWinnerTeam] = useState("");
-  // Guests are local to this session only — never created as real members.
   const [guests, setGuests] = useState<{ id: string; name: string }[]>([]);
   const [guestName, setGuestName] = useState("");
   const [guestGoals, setGuestGoals] = useState<Record<string, { team: string; count: number }>>({});
   const [sharedSuccess, setSharedSuccess] = useState(false);
-  // Set when sharing was blocked because test mode is on.
   const [shareTestNotice, setShareTestNotice] = useState(false);
-  // Local +1-goal guard: the button is disabled from the first tap until
-  // the mutation settles, so a double-tap can never score twice.
+  // قفل محلی +۱ گل: از اولین ضربه تا پایان جهش غیرفعال است تا دو ضربه
+  // سریع یک گل را دو بار ثبت نکنند.
   const [scoring, setScoring] = useState(false);
-  // True once the user typed a team name: language switches then never
-  // rewrite it — only the untouched initial defaults are translated.
+  // نام تایپی کاربر مال خودش است: عوض‌کردن زبان هرگز آن را بازنویسی
+  // نمی‌کند — فقط پیش‌فرض‌های دست‌نخورده ترجمه می‌شوند.
   const teamNameEditedRef = useRef([false, false]);
 
   useEffect(() => {
     setTeamInputs((current) => {
       const next = [...current];
-      if (!teamNameEditedRef.current[0] && (current[0] === "تیم قرمز" || current[0] === "Team Rot"))
-        next[0] = lang === "de" ? "Team Rot" : "تیم قرمز";
-      if (!teamNameEditedRef.current[1] && (current[1] === "تیم آبی" || current[1] === "Team Blau"))
-        next[1] = lang === "de" ? "Team Blau" : "تیم آبی";
+      if (!teamNameEditedRef.current[0] && (current[0] === "تیم سبز" || current[0] === "Team Grün"))
+        next[0] = lang === "de" ? "Team Grün" : "تیم سبز";
+      if (!teamNameEditedRef.current[1] && (current[1] === "تیم قرمز" || current[1] === "Team Rot"))
+        next[1] = lang === "de" ? "Team Rot" : "تیم قرمز";
       return next;
     });
   }, [lang]);
 
+  // --- ساعت: اختلاف ساعت سرور و گوشی فقط یک بار به‌ازای هر دریافت
+  // داده حساب می‌شود. حساب دوباره در هر رندر شمارش را بین رفرش‌ها
+  // یخ می‌زد و صدم‌ثانیه را ساختگی می‌کرد.
   const [now, setNow] = useState(() => Date.now());
   const [isWhistling, setIsWhistling] = useState(false);
   const prevRunningRef = useRef(false);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
-
-  const timers = timersQuery.data?.timers ?? [];
-  const canControl = timersQuery.data?.canControl ?? false;
-  // Server clock offset, computed ONCE per data fetch. Recomputing it on
-  // every render froze the countdown between refetches (now + offset always
-  // equalled the last serverNow) and made centiseconds fake.
   const serverOffsetRef = useRef(0);
   useEffect(() => {
     if (timersQuery.data) serverOffsetRef.current = timersQuery.data.serverNow - Date.now();
   }, [timersQuery.data]);
-  const serverOffset = serverOffsetRef.current;
 
-  const activeTimer =
-    timers.find((t) => t.id === selectedTimerId) ?? timers[0] ?? null;
+  const activeTimer = timers.find((x) => x.id === selectedTimerId) ?? timers[0] ?? null;
   const state = activeTimer?.state ?? null;
 
-  useEffect(() => {
-    return () => {
-      stopWhistle();
-      stopTimerEndAlert();
-    };
-  }, []);
-
-  const remMs = state ? remainingAt(state, now + serverOffset) : 0;
+  const remMs = state ? remainingAt(state, now + serverOffsetRef.current) : 0;
   const isRunning = !!state?.running && remMs > 0;
 
-  // NOTE: this effect must stay below `isRunning` — its dep array reads it.
+  // تیک ۱۰۰ میلی‌ثانیه فقط وقتی بازی در حال اجراست — وگرنه صفحه
+  // ۱۰ بار در ثانیه برای ساعتی که حرکت نمی‌کند رندر می‌شد.
   useEffect(() => {
-    // The 100ms tick only runs while the game is running — otherwise the
-    // page re-rendered 10x/second for a clock that never moves.
     if (!isRunning) return;
     const id = setInterval(() => setNow(Date.now()), 100);
     return () => clearInterval(id);
   }, [isRunning]);
 
+  // سوت پایان در ۰۰:۰۰ — فقط وقتی بازی واقعاً در حال دویدن تمام شد.
   useEffect(() => {
     if (prevRunningRef.current && state?.running && remMs === 0) {
       setIsWhistling(true);
-      // iOS may leave the context suspended until a later gesture: retry
-      // the resume at 00:00 so the whistle still has a chance to sound.
       if (activeAudioCtx && activeAudioCtx.state === "suspended") {
         void activeAudioCtx.resume().catch(() => {});
       }
@@ -286,6 +303,14 @@ function TimerPage() {
     prevRunningRef.current = isRunning;
   }, [isRunning, remMs, state?.running]);
 
+  useEffect(() => {
+    return () => {
+      stopWhistle();
+      stopTimerEndAlert();
+    };
+  }, []);
+
+  // صفحه را موقع بازی روشن نگه دار.
   useEffect(() => {
     let active = true;
     const syncWakeLock = async () => {
@@ -301,7 +326,7 @@ function TimerPage() {
         if (active) wakeLockRef.current = lock;
         else await lock.release();
       } catch {
-        // Wake Lock is optional and may be denied by the browser.
+        // Wake Lock اختیاری است و مرورگر ممکن است رد کند.
       }
     };
     void syncWakeLock();
@@ -315,24 +340,24 @@ function TimerPage() {
     };
   }, [isRunning]);
 
+  // پیش‌فرض تیم گل: تیم اول، مگر اینکه تیم انتخاب‌شده هنوز معتبر باشد.
   useEffect(() => {
     if (state?.teamA && (!goalTeam || (goalTeam !== state.teamA && goalTeam !== state.teamB))) {
       setGoalTeam(state.teamA);
     }
   }, [state?.teamA, state?.teamB, goalTeam]);
 
+  // با ثبت نتیجه یا عوض‌کردن تایمر، انتخاب برنده و گل‌های مهمان
+  // بازی قبل نباید به بازی بعد سرایت کنند.
   const historyLength = state?.history.length ?? 0;
   const activeTimerId = activeTimer?.id ?? null;
   useEffect(() => {
-    // A recorded result starts a new game, and switching timers starts a
-    // different one: in both cases the winner pick and guest goals of the
-    // previous game must not carry over.
     setWinnerTeam("");
     setGuestGoals({});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [historyLength, activeTimerId]);
 
-  // Clear the local double-tap guard once the mutation has settled.
+  // قفل +۱ گل را وقتی جهش تمام شد باز کن.
   useEffect(() => {
     if (!cmd.isPending) setScoring(false);
   }, [cmd.isPending]);
@@ -351,9 +376,8 @@ function TimerPage() {
     cmd.mutate({ kind: "op", id: activeTimer.id, op });
   };
 
-  // Guest ids must be unique even for two guests added in the same
-  // millisecond: crypto.randomUUID() with a random Date.now() fallback.
-  // The "guest-" prefix is kept: goal taps detect guests with startsWith.
+  // شناسه مهمان با randomUUID تا دو مهمان در یک میلی‌ثانیه هم
+  // شناسه یکسان نگیرند. مهمان فقط محلی است — عضو واقعی ساخته نمی‌شود.
   const newGuestId = () =>
     typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
       ? `guest-${crypto.randomUUID()}`
@@ -375,10 +399,11 @@ function TimerPage() {
       setNewTimerName("");
       setShowCreateTimer(false);
     } catch {
-      // The mutation error is rendered beside the form.
+      // خطای جهش کنار فرم نشان داده می‌شود.
     }
   };
 
+  // --- حالت‌های بدون تایمر
   if (timersQuery.isLoading) {
     return (
       <div className="max-w-md mx-auto py-12 text-center text-muted-foreground">
@@ -408,12 +433,7 @@ function TimerPage() {
                 placeholder={t("نام تایمر (مثلاً زمین ۱)", "Timername (z. B. Platz 1)")}
                 className="w-full h-11 px-3 rounded-xl border bg-background text-sm text-center"
               />
-              <Button
-                size="lg"
-                className="w-full h-12 font-bold"
-                disabled={cmd.isPending}
-                onClick={handleCreateFirstTimer}
-              >
+              <Button size="lg" className="w-full h-12 font-bold" disabled={cmd.isPending} onClick={handleCreateFirstTimer}>
                 <Plus className="w-5 h-5" />
                 {t("ساخت تایمر زنده", "Live-Timer erstellen")}
               </Button>
@@ -424,61 +444,53 @@ function TimerPage() {
     );
   }
 
+  // --- داده‌های مشتق‌شده (بعد از اینکه state حتماً هست)
   const approvedMembers = teamData.members.filter((m) => m.status === "approved");
   const isConfigured = state.teams.length >= 2;
-  const effectiveView =
-    view === "auto" ? (isConfigured ? "match" : "setup") : view;
+  const effectiveView: Exclude<View, "auto"> = view === "auto" ? (isConfigured ? "match" : "setup") : view;
 
   const totalSeconds = Math.ceil(remMs / 1000);
   const mins = Math.floor(totalSeconds / 60);
   const secs = totalSeconds % 60;
-  // Centiseconds are interpolated client-side from the live endsAt; the
-  // server's seconds remain authoritative.
   const centis = Math.floor((remMs % 1000) / 10);
   const formattedTime = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 
   const currentMatchIndex = state.history.length;
   const currentMatchLabel =
     currentMatchIndex < GAME_NAMES.length
-    ? t(...GAME_NAMES[currentMatchIndex]!)
-    : `${t("بازی", "Spiel")} ${currentMatchIndex + 1}`;
+      ? t(...GAME_NAMES[currentMatchIndex]!)
+      : `${t("بازی", "Spiel")} ${currentMatchIndex + 1}`;
 
   const stats = teamStats(state);
   const scorers = topScorers(state);
-  // Last 3 distinct scorers from the current game's goals, most recent first.
   const recentScorerIds = [...new Set([...state.goals].reverse().map((g) => g.userId))].slice(0, 3);
+  const topWinsTeam = stats[0];
+  const topStreakTeam = [...stats].sort((a, b) => b.maxStreak - a.maxStreak)[0];
 
-  // Scorer list: players attending today's match first, then the rest.
-  // Falls back to all approved members when nobody RSVP'd "in" today.
-  // NOTE: this block must stay above `filteredMembers` — it declares
-  // `scorerMembers`, which `filteredMembers` reads (TDZ crash if reversed).
-  // "Today" is the Berlin date, not the phone's timezone; the roster
-  // waitlist counts as attending too (they play when a spot frees up).
+  // لیست گلزن: اول حاضرین امروز (به وقت برلین، ذخیره هم حساب است)،
+  // بعد بقیه اعضا. اگر کسی «حاضر» نگفته باشد، همه اعضا می‌آیند.
+  // این بلوک باید بالای filteredMembers بماند (TDZ).
   const todayKey = berlinDateKey(Date.now());
-  const todaysMatches = teamData.matches.filter(
-    (m) => berlinDateKey(m.starts_at) === todayKey,
-  );
+  const todaysMatches = teamData.matches.filter((m) => berlinDateKey(m.starts_at) === todayKey);
   const presentIds = new Set(
     todaysMatches.flatMap((m) => {
       const r = roster(m);
       return [...r.players, ...r.waitlist].map((p) => p.user_id);
     }),
   );
-  // Dedupe by member id: the same person must never appear twice
-  // (present-first ordering + a duplicate member row would otherwise
-  // show e.g. "Shadab" twice). Different people with the same name stay.
   const orderedMembers = presentIds.size
     ? [
         ...approvedMembers.filter((m) => presentIds.has(m.id)),
         ...approvedMembers.filter((m) => !presentIds.has(m.id)),
       ]
     : approvedMembers;
+  // تکراری‌زدایی با id: یک نفر هرگز دو بار دیده نمی‌شود.
   const scorerMembers = [...new Map(orderedMembers.map((m) => [m.id, m])).values()];
-  // If two different members share a name, show the jersey number so
-  // they can be told apart; fall back to a short id fragment.
+  // دو عضو واقعی با یک نام (مثلاً دو Shadab) می‌مانند؛ با شماره پیراهن،
+  // وگرنه با تکه کوتاهی از id، از هم جدا می‌شوند.
   const nameCounts = new Map<string, number>();
   for (const m of scorerMembers) nameCounts.set(m.full_name, (nameCounts.get(m.full_name) ?? 0) + 1);
-  const scorerLabel = (m: { id: string; full_name: string; jersey_number?: number | null }) => {
+  const scorerLabel = (m: MemberLike) => {
     const suffix =
       m.jersey_number != null
         ? ` · ${m.jersey_number}`
@@ -487,8 +499,7 @@ function TimerPage() {
           : "";
     return `${m.full_name}${suffix}`;
   };
-  // Case-insensitive search with basic Arabic/Persian letter normalisation,
-  // so "shadab" finds "Shadab" and ی/ك/ة match their Persian forms.
+  // جستجو بدون حساسیت به بزرگی حروف و با نرمال‌سازی عربی/فارسی.
   const normalizeSearch = (s: string) =>
     s
       .toLowerCase()
@@ -504,11 +515,8 @@ function TimerPage() {
   const filteredMembers = goalSearch.trim()
     ? scorerMembers.filter((m) => normalizeSearch(m.full_name).includes(normalizeSearch(goalSearch.trim())))
     : scorerMembers;
-  const topWinsTeam = stats[0];
-  const topStreakTeam = [...stats].sort((a, b) => b.maxStreak - a.maxStreak)[0];
 
   const testMode = !!state.testMode;
-  const isAdmin = teamData.me.role === "admin";
   const goalsA =
     state.goals.filter((g) => g.team === state.teamA).length +
     Object.values(guestGoals)
@@ -519,18 +527,16 @@ function TimerPage() {
     Object.values(guestGoals)
       .filter((g) => g.team === state.teamB)
       .reduce((n, g) => n + g.count, 0);
+  const winnerName = winnerTeam === DRAW ? null : winnerTeam || null;
 
   const handleShareToWall = async () => {
     if (state.history.length === 0 || action.isPending) return;
-    // Test results must never reach the wall as if they were real: block
-    // sharing in test mode and say why. (Recorded test games are also
-    // filtered out of the stats below by their own testMode flag.)
+    // نتایج تست هرگز نباید به‌عنوان نتیجه واقعی به رختکن بروند.
     if (testMode) {
       setShareTestNotice(true);
       return;
     }
     setShareTestNotice(false);
-
     const lines = [
       `📊 ${t("نتایج زنده مسابقات امروز", "Live-Ergebnisse von heute")} (${activeTimer.name} - ${state.history.length} ${t("بازی", "Spiele")}):`,
       `🏆 ${t("بیشترین برد", "Meiste Siege")}: ${topWinsTeam?.team ?? "—"} (${topWinsTeam?.wins ?? 0} ${t("برد", "Siege")})`,
@@ -551,38 +557,39 @@ function TimerPage() {
       t("جدول کامل:", "Vollständige Tabelle:"),
       ...stats.map(
         (s, idx) =>
-          `${idx + 1}. ${s.team}: ${s.wins} ${t("برد", "Siege")} | ${s.draws} ${t("مساوی", "Unentschieden")} | ${s.losses} ${t("باخت", "Niederlagen")} (${t("متوالی", "Serie")}: ${s.maxStreak})`
+          `${idx + 1}. ${s.team}: ${s.wins} ${t("برد", "Siege")} | ${s.draws} ${t("مساوی", "Unentschieden")} | ${s.losses} ${t("باخت", "Niederlagen")} (${t("متوالی", "Serie")}: ${s.maxStreak})`,
       ),
     ];
-
     try {
-      await action.mutateAsync({
-        action: "message",
-        body: lines.join("\n"),
-      });
+      await action.mutateAsync({ action: "message", body: lines.join("\n") });
       setSharedSuccess(true);
-    } catch {}
+    } catch {
+      // خطا کنار دکمه نشان داده می‌شود.
+    }
   };
 
-  const TimerSwitcher = () => (
+  // تابع‌های رندر (نه کامپوننت): تعریف کامپوننت داخل صفحه با هر
+  // رندر هویت تازه می‌گرفت و دوباره ساخته می‌شد — ورودی متن فوکوس
+  // را از دست می‌داد. صدا کردن تابع این مشکل را ندارد.
+  const renderTimerSwitcher = () => (
     <div className="w-full flex items-center gap-1.5 overflow-x-auto pb-1">
-      {timers.map((t) => (
+      {timers.map((x) => (
         <Button
-          key={t.id}
+          key={x.id}
           size="sm"
-          variant={t.id === activeTimer.id ? "default" : "outline"}
+          variant={x.id === activeTimer.id ? "default" : "outline"}
           className="rounded-full text-xs shrink-0 gap-1.5"
           onClick={() => {
-            setSelectedTimerId(t.id);
+            setSelectedTimerId(x.id);
             setView("auto");
           }}
         >
           <span
             className={`w-2 h-2 rounded-full ${
-              t.state.running ? "bg-emerald-400 animate-ping" : "bg-muted-foreground/40"
+              x.state.running ? "bg-emerald-400 animate-ping" : "bg-muted-foreground/40"
             }`}
           />
-          {t.name}
+          {x.name}
         </Button>
       ))}
       {canControl && timers.length < 10 && (
@@ -599,36 +606,37 @@ function TimerPage() {
     </div>
   );
 
-  // ==========================================
-  // صفحه ۱: تنظیمات شروع روز
-  // ==========================================
-  if (effectiveView === "setup") {
-    const validTeams = Array.from(
-      new Set(teamInputs.map((t) => t.trim()).filter((t) => t.length > 0))
-    );
+  const renderCreateTimerForm = () =>
+    showCreateTimer && canControl ? (
+      <div className="w-full bg-card border rounded-xl p-3 flex gap-2">
+        <input
+          type="text"
+          value={newTimerName}
+          onChange={(e) => setNewTimerName(e.target.value)}
+          placeholder={t("نام تایمر جدید (مثلاً زمین ۲)", "Neuer Timername (z. B. Platz 2)")}
+          className="flex-1 h-9 px-3 rounded-lg border bg-background text-sm"
+        />
+        <Button size="sm" onClick={handleCreateFirstTimer} disabled={cmd.isPending}>
+          {t("ایجاد", "Erstellen")}
+        </Button>
+      </div>
+    ) : null;
 
+  // ============================================================
+  // نما ۱: تنظیمات شروع روز
+  // ============================================================
+  if (effectiveView === "setup") {
+    const validTeams = Array.from(new Set(teamInputs.map((x) => x.trim()).filter((x) => x.length > 0)));
     return (
       <div className="max-w-md mx-auto flex flex-col gap-4 py-3 px-4">
-        <TimerSwitcher />
+        {renderTimerSwitcher()}
         {cmd.error && <p className="text-sm text-destructive" role="alert">{localizeError(cmd.error)}</p>}
-
-        {showCreateTimer && canControl && (
-          <div className="bg-card border rounded-xl p-3 flex gap-2">
-            <input
-              type="text"
-              value={newTimerName}
-              onChange={(e) => setNewTimerName(e.target.value)}
-              placeholder={t("نام تایمر جدید (مثلاً زمین ۲)", "Neuer Timername (z. B. Platz 2)")}
-              className="flex-1 h-9 px-3 rounded-lg border bg-background text-sm"
-            />
-            <Button size="sm" onClick={handleCreateFirstTimer} disabled={cmd.isPending}>
-              {t("ایجاد", "Erstellen")}
-            </Button>
-          </div>
-        )}
+        {renderCreateTimerForm()}
 
         <div className="text-center">
-          <h1 className="text-xl font-extrabold">{t("تنظیمات روز مسابقه", "Spieleinstellungen")} ({activeTimer.name})</h1>
+          <h1 className="text-xl font-extrabold">
+            {t("تنظیمات روز مسابقه", "Spieleinstellungen")} ({activeTimer.name})
+          </h1>
           <p className="text-xs text-muted-foreground mt-1">
             {t("در حالت ۴ تیمه، با نتیجه مساوی هر دو تیم خارج شده و ۲ تیم منتظر وارد زمین می‌شوند", "Bei vier Teams verlassen bei einem Unentschieden beide Teams das Feld und die nächsten zwei kommen hinein.")}
           </p>
@@ -657,7 +665,6 @@ function TimerPage() {
               <Plus className="w-5 h-5" />
             </Button>
           </div>
-
           <div className="flex justify-center gap-2 pt-1">
             {[5, 7, 8, 10].map((preset) => (
               <Button
@@ -685,8 +692,6 @@ function TimerPage() {
                 const copy = [...teamInputs];
                 copy[idx] = e.target.value;
                 setTeamInputs(copy);
-                // A typed name is the user's own — a language switch must
-                // never translate it back to a default.
                 if (idx < 2) teamNameEditedRef.current[idx] = true;
               }}
               placeholder={
@@ -705,8 +710,8 @@ function TimerPage() {
             className="h-13 text-base font-bold rounded-2xl"
             disabled={validTeams.length < 2 || cmd.isPending}
             onClick={async () => {
-              // Starting wipes this timer's history and goals — confirm
-              // first, and only leave setup once configure really succeeded.
+              // شروع، تاریخچه و گل‌های این تایمر را پاک می‌کند — اول تایید،
+              // و فقط وقتی configure واقعاً موفق شد به زمین مسابقه برو.
               if (
                 !window.confirm(
                   t(
@@ -727,7 +732,7 @@ function TimerPage() {
                 });
                 setView("match");
               } catch {
-                // cmd.error is shown above the form; stay on setup.
+                // cmd.error بالای فرم نشان داده می‌شود؛ در تنظیمات بمان.
               }
             }}
           >
@@ -749,20 +754,21 @@ function TimerPage() {
     );
   }
 
-  // ==========================================
-  // صفحه ۳: جدول نتایج و بهترین گلزنان
-  // ==========================================
+  // ============================================================
+  // نما ۳: جدول نتایج و بهترین گلزنان
+  // ============================================================
   if (effectiveView === "summary") {
     return (
       <div className="max-w-md mx-auto flex flex-col gap-4 py-3 px-4">
-        <TimerSwitcher />
+        {renderTimerSwitcher()}
         {cmd.error && <p className="text-sm text-destructive" role="alert">{localizeError(cmd.error)}</p>}
+        {renderCreateTimerForm()}
 
         <div className="text-center">
           <h1 className="text-xl font-extrabold">{t("جدول نتایج و گلزنان", "Ergebnisse und Torschützen")}</h1>
           {testMode && (
-            <p className="mt-2 text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-500/15 border border-amber-500/40 rounded-xl px-3 py-2">
-              🧪 {t("حالت تست فعال است — این نتایج در جدول گلزنان و فوتسال پاس حساب نمی‌شود", "Testmodus aktiv – diese Ergebnisse zählen nicht für Torschützenliste und Futsal-Pass")}
+            <p className="mt-2 inline-block text-[11px] font-bold text-amber-700 dark:text-amber-300 bg-amber-500/15 border border-amber-500/40 rounded-full px-2.5 py-1">
+              🧪 {t("حالت تست فعال است", "Testmodus aktiv")}
             </p>
           )}
           <p className="text-xs text-muted-foreground">
@@ -780,7 +786,6 @@ function TimerPage() {
                 {topWinsTeam?.wins ?? "—"} {t("پیروزی", "Siege")}
               </div>
             </div>
-
             <div className="bg-orange-500/10 border border-orange-500/30 rounded-2xl p-3.5 text-center">
               <Flame className="w-6 h-6 text-orange-500 mx-auto mb-1" />
               <div className="text-[11px] text-muted-foreground">{t("بیشترین برد متوالی", "Längste Siegesserie")}</div>
@@ -875,15 +880,9 @@ function TimerPage() {
         )}
 
         <div className="flex flex-col gap-2">
-          <Button
-            size="lg"
-            variant="secondary"
-            className="h-11 font-bold"
-            onClick={() => setView("match")}
-          >
+          <Button size="lg" variant="secondary" className="h-11 font-bold" onClick={() => setView("match")}>
             {t("بازگشت به زمین مسابقه", "Zurück zum Spielfeld")}
           </Button>
-
           {canControl && (
             <div className="flex gap-2">
               <Button
@@ -913,8 +912,6 @@ function TimerPage() {
                   className="h-11 w-11 text-destructive"
                   title={t("حذف این تایمر", "Diesen Timer löschen")}
                   onClick={() => {
-                    // Only an admin may delete a timer (server enforces it
-                    // too); confirm first — every goal and result goes with it.
                     if (
                       !window.confirm(
                         t(
@@ -938,56 +935,174 @@ function TimerPage() {
     );
   }
 
-  // ==========================================
-  // صفحه ۲: زمین مسابقه زنده (Live Match)
-  // ==========================================
+  // ============================================================
+  // نما ۲: زمین مسابقه زنده — صفحه اصلی
+  // ترتیب از بالا به پایین: جدول امتیاز، حلقه، دکمه‌ها، گلزن، نتیجه.
+  // ============================================================
+
+  // یک خانه تیم در کارت گلزن: دکمه تیم (فقط تیم گل) + دکمه برنده.
+  // تابع است، نه کامپوننت — پس با هر رندر دوباره ساخته نمی‌شود.
+  const renderTeamCell = (team: string, idx: 0 | 1) => {
+    const style = TEAM_STYLE[idx];
+    const selected = (goalTeam || state.teamA) === team;
+    const isWinner = winnerTeam === team;
+    return (
+      <div key={team} className="flex min-w-0 flex-col gap-1.5">
+        <Button
+          className={`min-h-14 h-auto w-full min-w-0 py-2.5 px-2 font-bold text-sm whitespace-normal flex-col gap-1 text-center ${
+            selected ? `${style.button} text-white` : "bg-background hover:bg-muted"
+          }`}
+          variant={selected ? "default" : "outline"}
+          title={team}
+          onClick={() => {
+            triggerHapticFeedback();
+            setGoalTeam(team);
+          }}
+        >
+          <span className="break-words whitespace-normal leading-snug w-full">{team}</span>
+        </Button>
+        <Button
+          size="sm"
+          variant={isWinner ? "default" : "outline"}
+          className={`h-auto min-h-9 w-full min-w-0 py-1.5 px-1.5 font-bold gap-1 text-[11px] sm:text-xs whitespace-normal leading-tight text-center ${
+            isWinner
+              ? "bg-amber-400 hover:bg-amber-500 text-amber-950 border-amber-400"
+              : "text-muted-foreground"
+          }`}
+          title={
+            isWinner
+              ? t("برنده انتخاب شده — برای لغو دوباره بزن", "Gewinner ausgewählt – erneut tippen zum Aufheben")
+              : t("انتخاب این تیم به‌عنوان برنده", "Dieses Team als Gewinner wählen")
+          }
+          aria-pressed={isWinner}
+          onClick={() => {
+            triggerHapticFeedback();
+            setWinnerTeam(isWinner ? "" : team);
+          }}
+        >
+          {isWinner ? (
+            <>🏆 {t("برنده", "Gewinner")}</>
+          ) : (
+            <>
+              <Trophy className="w-3.5 h-3.5" />
+              {t("انتخاب به‌عنوان برنده", "Als Gewinner wählen")}
+            </>
+          )}
+        </Button>
+      </div>
+    );
+  };
+
   return (
     <div className="max-w-md mx-auto flex flex-col items-center gap-3 py-2 sm:py-3 px-4 select-none">
       {isWhistling && (
         <div className="fixed inset-0 pointer-events-none z-50 animate-pulse bg-red-500/25" aria-hidden />
       )}
-      <TimerSwitcher />
+      {renderTimerSwitcher()}
       {testMode && (
-        <div className="w-full bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 rounded-xl px-3 py-2 text-xs font-bold text-center">
-          🧪 {t("حالت تست فعال است — آمار ذخیره نمی‌شود", "Testmodus aktiv – Statistiken werden nicht gespeichert")}
+        <div className="self-center bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 rounded-full px-2.5 py-1 text-[11px] font-bold text-center">
+          🧪 {t("حالت تست فعال است", "Testmodus aktiv")}
         </div>
       )}
       {cmd.error && <p className="w-full text-sm text-destructive text-center" role="alert">{localizeError(cmd.error)}</p>}
+      {renderCreateTimerForm()}
 
-      {showCreateTimer && canControl && (
-        <div className="w-full bg-card border rounded-xl p-3 flex gap-2">
-          <input
-            type="text"
-            value={newTimerName}
-            onChange={(e) => setNewTimerName(e.target.value)}
-            placeholder={t("نام تایمر جدید (مثلاً زمین ۲)", "Neuer Timername (z. B. Platz 2)")}
-            className="flex-1 h-9 px-3 rounded-lg border bg-background text-sm"
-          />
-          <Button size="sm" onClick={handleCreateFirstTimer} disabled={cmd.isPending}>
-            {t("ایجاد", "Erstellen")}
-          </Button>
-        </div>
-      )}
-
-      {canControl && (
-        <div className="flex items-center gap-2 w-full">
+      {/* سربرگ: چرخ‌دنده | بازی فعلی | نشان زنده */}
+      <div className="flex items-center justify-between w-full">
+        <div className="flex items-center gap-1.5">
           <Button
-            variant={testMode ? "default" : "outline"}
-            size="sm"
-            className="flex-1 h-10 font-bold gap-1.5"
-            disabled={cmd.isPending}
-            onClick={() => runOp({ op: "testMode", on: !testMode })}
-            title={t("در حالت تست، گل‌ها و نتایج در آمار واقعی حساب نمی‌شوند", "Im Testmodus zählen Tore und Ergebnisse nicht für die echten Statistiken")}
+            variant="ghost"
+            size="icon"
+            className="h-9 w-9 shrink-0"
+            aria-expanded={showSettings}
+            aria-label={t("تنظیمات", "Einstellungen")}
+            title={t("تنظیمات", "Einstellungen")}
+            onClick={() => setShowSettings((v) => !v)}
           >
-            <FlaskConical className="w-4 h-4" />
-            {t("حالت تست", "Testmodus")}
-            <span className="text-[11px] font-bold opacity-80">{testMode ? t("فعال", "An") : t("خاموش", "Aus")}</span>
+            <Settings className="w-5 h-5" />
+          </Button>
+          {!canControl && (
+            <span className="text-[11px] text-emerald-600 font-bold flex items-center gap-1 bg-emerald-500/10 px-2.5 py-1 rounded-full">
+              <Radio className="w-3.5 h-3.5 animate-pulse" />
+              {t("پخش زنده", "Live")}
+            </span>
+          )}
+        </div>
+        <span className="text-xs bg-primary/10 text-primary font-bold px-3 py-1 rounded-full">
+          {currentMatchLabel} ({state.minutes} {t("دقیقه", "Minuten")})
+        </span>
+        <span className="w-9 shrink-0" aria-hidden="true" />
+      </div>
+
+      {/* پنل تنظیمات — بسته به‌صورت پیش‌فرض. همه کنترل‌های فرعی اینجاست:
+          حالت تست، تنظیمات بازی، جدول، تست سوت، حذف جلسه (ادمین). */}
+      {showSettings && (
+        <div className="w-full bg-card border rounded-2xl p-3 space-y-2 shadow-sm">
+          {canControl && (
+            <Button
+              variant={testMode ? "default" : "outline"}
+              size="sm"
+              className="w-full h-10 font-bold gap-1.5"
+              disabled={cmd.isPending}
+              onClick={() => runOp({ op: "testMode", on: !testMode })}
+              title={t("در حالت تست، گل‌ها و نتایج در آمار واقعی حساب نمی‌شوند", "Im Testmodus zählen Tore und Ergebnisse nicht für die echten Statistiken")}
+            >
+              <FlaskConical className="w-4 h-4" />
+              {t("حالت تست", "Testmodus")}
+              <span className="text-[11px] font-bold opacity-80">{testMode ? t("فعال", "An") : t("خاموش", "Aus")}</span>
+            </Button>
+          )}
+          {canControl && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full h-10 font-bold gap-1.5"
+              onClick={() => {
+                setMinutesInput(state.minutes);
+                setTeamInputs([
+                  state.teams[0] ?? "",
+                  state.teams[1] ?? "",
+                  state.teams[2] ?? "",
+                  state.teams[3] ?? "",
+                ]);
+                teamNameEditedRef.current = [true, true];
+                setShowSettings(false);
+                setView("setup");
+              }}
+            >
+              <Settings className="w-4 h-4" />
+              {t("تنظیمات بازی", "Spieleinstellungen")}
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full h-10 font-bold gap-1.5"
+            onClick={() => {
+              setShowSettings(false);
+              setView("summary");
+            }}
+          >
+            <Trophy className="w-4 h-4 text-amber-500" />
+            {t("جدول", "Tabelle")} ({state.history.length})
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full h-10 font-bold gap-1.5"
+            onClick={() => {
+              unlockAudio();
+              playWhistle(false);
+            }}
+          >
+            <Volume2 className="w-4 h-4" />
+            {t("تست سوت", "Pfeife testen")}
           </Button>
           {isAdmin && (
             <Button
               variant="outline"
               size="sm"
-              className="h-10 font-bold gap-1.5 text-destructive hover:text-destructive"
+              className="w-full h-10 font-bold gap-1.5 text-destructive hover:text-destructive"
               disabled={cmd.isPending}
               onClick={() => {
                 if (
@@ -1010,118 +1125,58 @@ function TimerPage() {
         </div>
       )}
 
-      <div className="flex items-center justify-between w-full">
-        {canControl ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setMinutesInput(state.minutes);
-              setTeamInputs([
-                state.teams[0] ?? "",
-                state.teams[1] ?? "",
-                state.teams[2] ?? "",
-                state.teams[3] ?? "",
-              ]);
-              // These are the real saved team names, not defaults — a later
-              // language switch must not translate them.
-              teamNameEditedRef.current = [true, true];
-              setView("setup");
-            }}
-            className="gap-1 px-2"
-          >
-            <Settings className="w-4 h-4" />
-            {t("تنظیمات", "Einstellungen")}
-          </Button>
-        ) : (
-          <span className="text-[11px] text-emerald-600 font-bold flex items-center gap-1 bg-emerald-500/10 px-2.5 py-1 rounded-full">
-            <Radio className="w-3.5 h-3.5 animate-pulse" />
-            {t("پخش زنده", "Live")}
-          </span>
-        )}
-
-        <span className="text-xs bg-primary/10 text-primary font-bold px-3 py-1 rounded-full">
-          {currentMatchLabel} ({state.minutes} {t("دقیقه", "Minuten")})
-        </span>
-
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => setView("summary")}
-          className="gap-1 font-bold px-2.5"
-        >
-          <Trophy className="w-4 h-4 text-amber-500" />
-          {t("جدول", "Tabelle")} ({state.history.length})
-        </Button>
-      </div>
-
-      {/* Scoreboard: two equal team columns with a fixed VS badge in the
-          middle. Each side has the same structure (label, name, colour bar,
-          score pill) so a 1-letter name ("ع") and a long name sit on the
-          same baseline and the scores stay aligned. The name area reserves
-          two lines of height, so a short name does not pull its score up.
-          "Als Nächstes" lives in its own full-width row below the grid,
-          so the next team's full name is never squeezed into the narrow
-          middle column. Team names and scores are the real saved values. */}
+      {/* جدول امتیاز: دو ستون کاملاً مساوی، نشان VS در وسط.
+          نام کوتاه («ع») و نام بلند روی یک خط پایه می‌نشینند و
+          عددها همیشه تراز می‌مانند. «نوبت بعدی» ردیف جداست تا
+          نام تیم بعدی هرگز بریده نشود. */}
       <div className="w-full bg-card border rounded-3xl px-4 py-5 sm:p-5 shadow-md text-center space-y-3">
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-          <div className="min-w-0 flex flex-col items-center">
-            <div className="text-xs text-muted-foreground flex items-center gap-1.5">
-              <span className="w-2 h-2 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
-              {t("تیم اول", "Team 1")}
-            </div>
-            <div
-              className="mt-1.5 min-h-[3.25rem] flex items-center justify-center font-black text-lg sm:text-xl break-words whitespace-normal leading-snug text-emerald-600"
-              title={state.teamA}
-            >
-              {state.teamA}
-            </div>
-            <div className="h-1.5 w-12 rounded-full bg-emerald-500" aria-hidden="true" />
-            <div
-              className="mt-2.5 text-6xl font-black tabular-nums text-emerald-600 bg-emerald-500/10 rounded-2xl px-5 py-1"
-              dir="ltr"
-            >
-              {goalsA}
-            </div>
-          </div>
-
-          <div className="flex flex-col items-center justify-center px-1">
-            <span className="flex h-10 w-10 items-center justify-center rounded-full border bg-muted text-xs font-black text-muted-foreground">
-              VS
-            </span>
-          </div>
-
-          <div className="min-w-0 flex flex-col items-center">
-            <div className="text-xs text-muted-foreground flex items-center gap-1.5">
-              <span className="w-2 h-2 shrink-0 rounded-full bg-sky-500" aria-hidden="true" />
-              {t("تیم دوم", "Team 2")}
-            </div>
-            <div
-              className="mt-1.5 min-h-[3.25rem] flex items-center justify-center font-black text-lg sm:text-xl break-words whitespace-normal leading-snug text-sky-600"
-              title={state.teamB}
-            >
-              {state.teamB}
-            </div>
-            <div className="h-1.5 w-12 rounded-full bg-sky-500" aria-hidden="true" />
-            <div
-              className="mt-2.5 text-6xl font-black tabular-nums text-sky-600 bg-sky-500/10 rounded-2xl px-5 py-1"
-              dir="ltr"
-            >
-              {goalsB}
-            </div>
-          </div>
+          {([state.teamA, state.teamB] as const).map((team, idx) => {
+            const style = TEAM_STYLE[idx as 0 | 1];
+            const goals = idx === 0 ? goalsA : goalsB;
+            const cell = (
+              <div key={team} className="min-w-0 flex flex-col items-center">
+                <div className="text-xs text-muted-foreground flex items-center gap-1.5">
+                  <span className={`w-2 h-2 shrink-0 rounded-full ${style.dot}`} aria-hidden="true" />
+                  {idx === 0 ? t("تیم اول", "Team 1") : t("تیم دوم", "Team 2")}
+                </div>
+                <div
+                  className={`mt-1.5 min-h-[3.25rem] flex items-center justify-center font-black text-lg sm:text-xl break-words whitespace-normal leading-snug ${style.text}`}
+                  title={team}
+                >
+                  {team}
+                </div>
+                <div className={`h-1.5 w-12 rounded-full ${style.bar}`} aria-hidden="true" />
+                <div className={`mt-2.5 text-6xl font-black tabular-nums ${style.text} ${style.pill} rounded-2xl px-5 py-1`} dir="ltr">
+                  {goals}
+                </div>
+              </div>
+            );
+            // نشان VS دقیقاً وسط دو ستون تیم می‌نشیند.
+            return idx === 0 ? (
+              <div key="scoreboard-row" className="contents">
+                {cell}
+                <div className="flex flex-col items-center justify-center px-1">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-full border bg-muted text-xs font-black text-muted-foreground">
+                    VS
+                  </span>
+                </div>
+              </div>
+            ) : (
+              cell
+            );
+          })}
         </div>
-
         {state.queue.length > 0 && (
           <div className="text-[11px] text-muted-foreground bg-muted px-3 py-1.5 rounded-full break-words whitespace-normal leading-snug">
-            {t("نوبت بعدی:", "Als Nächstes:")}{" "}
-            <span className="font-bold text-foreground">{state.queue[0]}</span>
+            {t("نوبت بعدی:", "Als Nächstes:")} <span className="font-bold text-foreground">{state.queue[0]}</span>
           </div>
         )}
       </div>
 
+      {/* حلقه تایمر: روی موبایل کوچک‌تر تا کامل دیده شود؛ در ۰۰:۰۰ قرمز. */}
       <div
-        className={`w-48 h-48 sm:w-56 sm:h-56 shrink-0 rounded-full border-8 flex flex-col items-center justify-center shadow-md transition-colors ${
+        className={`w-44 h-44 sm:w-56 sm:h-56 shrink-0 rounded-full border-8 flex flex-col items-center justify-center shadow-md transition-colors ${
           remMs === 0
             ? "border-destructive bg-destructive/10 text-destructive animate-pulse"
             : isRunning
@@ -1154,17 +1209,10 @@ function TimerPage() {
 
       {canControl ? (
         <>
-          {/* Control row: Start/Restart (flexible) + reset + undo + speaker.
-              All four must stay in ONE row on a phone: the Start button is
-              whitespace-nowrap, so without min-w-0 its minimum content width
-              ("Neu starten" + icon) plus the three icon buttons pushed the
-              last button — the speaker — out past the row/screen edge. The
-              Start button now gets min-w-0 (it shrinks, label truncates),
-              the three icon buttons are fixed identical 56px squares that
-              never shrink, and Undo is always rendered (disabled when there
-              is nothing to undo) so the speaker never jumps when Undo
-              appears/disappears. Same row in every state: running, paused
-              and finished at 00:00. */}
+          {/* ردیف کنترل: شروع + ریست + بازگشت + صدا — هر چهار در یک
+              ردیف، هم‌قد. دکمه شروع min-w-0 دارد و جمع می‌شود؛ سه دکمه
+              آیکون مربع ۵۶ پیکسلی ثابت‌اند؛ بازگشت همیشه رندر می‌شود
+              (خالی = غیرفعال) تا صدا هرگز جابه‌جا نشود. */}
           <div className="flex items-stretch gap-2 w-full min-w-0">
             <Button
               size="lg"
@@ -1174,14 +1222,11 @@ function TimerPage() {
               onClick={() => {
                 triggerHapticFeedback();
                 unlockAudio();
-                // At 00:00 one tap resets to the match duration and starts at once.
                 if (remMs === 0 && !isRunning) {
-                  // Warm up the torch permission now, while the user is
-                  // tapping — not at 00:00 mid-game.
+                  // یک ضربه در ۰۰:۰۰: ریست به مدت کامل + شروع فوری.
+                  // گل‌های بازی قبل و انتخاب برنده نباید بمانند
+                  // (سرور هم روی restart گل‌ها را پاک می‌کند).
                   warmUpTorch();
-                  // A restart starts a new game: the previous game's goals
-                  // and winner pick must not carry over (the server also
-                  // clears goals on restart).
                   setGuestGoals({});
                   setWinnerTeam("");
                   runOp({ op: "restart" });
@@ -1205,13 +1250,7 @@ function TimerPage() {
               onClick={() => {
                 const full = state.minutes * 60_000;
                 const started = state.running || remMs < full;
-                if (
-                  started &&
-                  !window.confirm(
-                    t("زمان بازی ریست شود؟", "Spielzeit wirklich zurücksetzen?"),
-                  )
-                )
-                  return;
+                if (started && !window.confirm(t("زمان بازی ریست شود؟", "Spielzeit wirklich zurücksetzen?"))) return;
                 runOp({ op: "resetClock" });
               }}
               title={t("ریست زمان", "Zeit zurücksetzen")}
@@ -1219,8 +1258,6 @@ function TimerPage() {
               <RotateCcw className="w-5 h-5" />
             </Button>
 
-            {/* Undo is always rendered (disabled when empty) so the speaker
-                button never shifts when Undo appears/disappears. */}
             <Button
               size="lg"
               variant="outline"
@@ -1246,110 +1283,42 @@ function TimerPage() {
             </Button>
           </div>
 
+          {/* کارت گلزن */}
           <div className="w-full bg-card border rounded-2xl p-3 space-y-2 shadow-sm">
             <div className="text-xs font-bold text-muted-foreground flex items-center gap-1">
               <GoalIcon className="w-3.5 h-3.5 text-emerald-600" />
               {t("ثبت گل (اضافه شدن به جدول گلزنان):", "Tor erfassen (wird zur Torschützenliste hinzugefügt):")}
             </div>
-            {/* Team A — Draw — Team B in one row. The base Button class is
-                whitespace-nowrap, so names get whitespace-normal + wrapping
-                here; a long team name must never clip to a single letter.
-                The row must also never overflow the card on a phone: every
-                grid cell gets min-w-0 (grid items default to min-width auto,
-                so the nowrap "Als Gewinner wählen" button used to force the
-                columns wider than the card and push Team B — "تیم قرمز" —
-                out past the card's right edge). Both buttons in each cell
-                are w-full + min-w-0 and wrap, so the row always fits inside
-                the box. Tapping a team picks ONLY the goal team. The winner is
-                picked only with the small control underneath it — and only
-                the picked team ever shows the 🏆 Gewinner badge. The other
-                side shows a quiet neutral "choose as winner" action (no
-                trophy emoji, no "?"), so there is never a second badge to
-                confuse it with. Tapping the badged team again, or Draw,
-                clears the pick. */}
-            <div className="grid min-w-0 w-full grid-cols-[1fr_auto_1fr] gap-1.5 sm:gap-2 items-stretch">
-              {[state.teamA, state.teamB].map((team, idx) => {
-                const selected = (goalTeam || state.teamA) === team;
-                const isWinner = winnerTeam === team;
-                // Goal-team button in the team's own colour, matching the
-                // scoreboard (emerald = Team 1, sky = Team 2).
-                const teamColour =
-                  idx === 0
-                    ? "bg-emerald-600 hover:bg-emerald-700"
-                    : "bg-sky-600 hover:bg-sky-700";
-                const cell = (
-                  <div key={team} className="flex min-w-0 flex-col gap-1.5">
-                    <Button
-                      className={`min-h-14 h-auto w-full min-w-0 py-2.5 px-2 font-bold text-sm whitespace-normal flex-col gap-1 text-center ${
-                        selected
-                          ? `${teamColour} text-white`
-                          : "bg-background hover:bg-muted"
-                      }`}
-                      variant={selected ? "default" : "outline"}
-                      title={team}
-                      onClick={() => {
-                        triggerHapticFeedback();
-                        setGoalTeam(team);
-                      }}
-                    >
-                      <span className="break-words whitespace-normal leading-snug w-full">{team}</span>
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant={isWinner ? "default" : "outline"}
-                      className={`h-auto min-h-9 w-full min-w-0 py-1.5 px-1.5 font-bold gap-1 text-[11px] sm:text-xs whitespace-normal leading-tight text-center ${
-                        isWinner
-                          ? "bg-amber-400 hover:bg-amber-500 text-amber-950 border-amber-400"
-                          : "text-muted-foreground"
-                      }`}
-                      title={
-                        isWinner
-                          ? t("برنده انتخاب شده — برای لغو دوباره بزن", "Gewinner ausgewählt – erneut tippen zum Aufheben")
-                          : t("انتخاب این تیم به‌عنوان برنده", "Dieses Team als Gewinner wählen")
-                      }
-                      aria-pressed={isWinner}
-                      onClick={() => {
-                        triggerHapticFeedback();
-                        setWinnerTeam(isWinner ? "" : team);
-                      }}
-                    >
-                      {isWinner ? (
-                        <>🏆 {t("برنده", "Gewinner")}</>
-                      ) : (
-                        <>
-                          <Trophy className="w-3.5 h-3.5" />
-                          {t("انتخاب به‌عنوان برنده", "Als Gewinner wählen")}
-                        </>
-                      )}
-                    </Button>
-                  </div>
-                );
-                return idx === 0 ? (
-                  <div key="row" className="contents">
-                    {cell}
-                    <Button
-                      variant={winnerTeam === DRAW ? "default" : "outline"}
-                      disabled={cmd.isPending}
-                      className="min-h-14 h-auto min-w-0 px-2 font-bold whitespace-normal text-center text-[11px] leading-tight"
-                      title={t("مساوی", "Unentschieden")}
-                      onClick={() => {
-                        triggerHapticFeedback();
-                        setWinnerTeam(winnerTeam === DRAW ? "" : DRAW);
-                      }}
-                    >
-                      {t("مساوی", "Unentschieden")}
-                    </Button>
-                  </div>
-                ) : (
-                  cell
-                );
-              })}
+
+            {/* تیم الف — مساوی — تیم ب، در یک ردیف و داخل کادر.
+                هر خانه min-w-0 دارد و دکمه‌ها می‌شکنند، پس ردیف هرگز
+                از کادر بیرون نمی‌زند. items-start یعنی دکمه مساوی فقط
+                هم‌قد دکمه تیم است، نه کشیده تا پایین. ضربه روی تیم فقط
+                تیم گل را انتخاب می‌کند؛ برنده با دکمه زیر آن است و فقط
+                تیم انتخاب‌شده نشان 🏆 دارد. */}
+            <div className="grid min-w-0 w-full grid-cols-[1fr_auto_1fr] gap-1.5 sm:gap-2 items-start">
+              {renderTeamCell(state.teamA, 0)}
+              <Button
+                variant={winnerTeam === DRAW ? "default" : "outline"}
+                disabled={cmd.isPending}
+                className="min-h-14 h-auto min-w-0 px-2 font-bold whitespace-normal text-center text-[11px] leading-tight"
+                title={t("مساوی", "Unentschieden")}
+                onClick={() => {
+                  triggerHapticFeedback();
+                  setWinnerTeam(winnerTeam === DRAW ? "" : DRAW);
+                }}
+              >
+                {t("مساوی", "Unentschieden")}
+              </Button>
+              {renderTeamCell(state.teamB, 1)}
             </div>
+
             {presentIds.size > 0 && (
               <p className="text-[11px] text-muted-foreground">
                 {t("اول بازیکن‌های حاضر امروز، بعد بقیه اعضا.", "Zuerst die heute anwesenden Spieler, dann die übrigen Mitglieder.")}
               </p>
             )}
+
             {recentScorerIds.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] font-bold text-muted-foreground">
@@ -1377,6 +1346,7 @@ function TimerPage() {
                 })}
               </div>
             )}
+
             {approvedMembers.length > 8 && (
               <input
                 value={goalSearch}
@@ -1386,6 +1356,7 @@ function TimerPage() {
                 className="w-full h-10 px-3 rounded-xl border bg-background text-sm"
               />
             )}
+
             <div className="grid grid-cols-2 gap-2 max-h-64 overflow-y-auto">
               {filteredMembers.map((m) => {
                 const selected = goalPlayerId === m.id;
@@ -1395,9 +1366,7 @@ function TimerPage() {
                     variant="outline"
                     title={scorerLabel(m)}
                     className={`min-h-14 h-auto py-2 px-2.5 justify-start gap-2 text-sm font-bold ${
-                      selected
-                        ? "bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 ring-2 ring-emerald-700"
-                        : ""
+                      selected ? "bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 ring-2 ring-emerald-700" : ""
                     }`}
                     onClick={() => {
                       triggerHapticFeedback();
@@ -1456,63 +1425,47 @@ function TimerPage() {
                 </p>
               )}
             </div>
+
             <div className="flex gap-1.5">
               <input
                 value={guestName}
                 onChange={(e) => setGuestName(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && guestName.trim()) {
-                    addGuest();
-                  }
+                  if (e.key === "Enter" && guestName.trim()) addGuest();
                 }}
                 placeholder={t("+ افزودن نام جدید", "+ Gast hinzufügen")}
                 aria-label={t("افزودن نام جدید", "Neuen Namen hinzufügen")}
                 className="flex-1 min-w-0 h-10 px-3 rounded-xl border bg-background text-sm"
               />
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-10 shrink-0 gap-1"
-                disabled={!guestName.trim()}
-                onClick={() => {
-                  addGuest();
-                }}
-              >
+              <Button size="sm" variant="outline" className="h-10 shrink-0 gap-1" disabled={!guestName.trim()} onClick={addGuest}>
                 <UserPlus className="w-4 h-4" />
                 {t("افزودن", "Hinzufügen")}
               </Button>
             </div>
+
             <div className="flex gap-1.5">
               <Button
                 size="sm"
                 className="h-12 flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold disabled:opacity-100 disabled:bg-emerald-600/40 disabled:text-white/90"
                 disabled={!goalPlayerId || cmd.isPending || scoring}
                 onClick={() => {
-                  // Disabled from this very tap until the mutation settles
-                  // (see `scoring`), so a fast double-tap cannot score twice.
                   if (!goalPlayerId || scoring) return;
                   triggerHapticFeedback();
-                  // Guests are local only: count the goal on this device, never
-                  // send it to the server (no real member UUID exists for them).
+                  // مهمان فقط محلی است: گل روی همین گوشی شمرده می‌شود و
+                  // هرگز به سرور نمی‌رود (UUID واقعی ندارد).
                   if (goalPlayerId.startsWith("guest-")) {
                     const team = goalTeam || state.teamA;
                     setGuestGoals((prev) => ({
                       ...prev,
-                      [goalPlayerId]: {
-                        team,
-                        count: (prev[goalPlayerId]?.count ?? 0) + 1,
-                      },
+                      [goalPlayerId]: { team, count: (prev[goalPlayerId]?.count ?? 0) + 1 },
                     }));
                     setScoring(true);
                     window.setTimeout(() => setScoring(false), 500);
                     return;
                   }
                   setScoring(true);
-                  runOp({
-                    op: "goal",
-                    goal: { userId: goalPlayerId, team: goalTeam || state.teamA },
-                  });
-                  // Keep the player selected so a second goal is one tap.
+                  runOp({ op: "goal", goal: { userId: goalPlayerId, team: goalTeam || state.teamA } });
+                  // بازیکن انتخاب‌شده می‌ماند تا گل دوم یک ضربه باشد.
                 }}
               >
                 +1 {t("گل", "Tor")}
@@ -1532,50 +1485,42 @@ function TimerPage() {
             </div>
           </div>
 
+          {/* کارت نتیجه — فقط بعد از ۰۰:۰۰ فعال است (سرور هم همین را
+              اجبار می‌کند). */}
           <div className="w-full bg-muted/40 border rounded-2xl p-3 space-y-2">
             <div className="text-xs font-bold text-center text-muted-foreground flex items-center justify-center gap-1">
               <CheckCircle2 className="w-3.5 h-3.5" />
               {t("ثبت نتیجه", "Ergebnis erfassen")} {currentMatchLabel}
             </div>
-            <p className="text-[11px] text-muted-foreground text-center">
-              {winnerTeam === DRAW
-                ? t("مساوی انتخاب شده است.", "Unentschieden ausgewählt.")
-                : winnerTeam
-                  ? `${t("برنده:", "Gewinner:")} ${winnerTeam}`
-                  : goalsA > goalsB
-                    ? `${t("پیشتاز:", "Führend:")} ${state.teamA}`
-                    : goalsB > goalsA
-                      ? `${t("پیشتاز:", "Führend:")} ${state.teamB}`
-                      : t("هنوز برنده‌ای انتخاب نشده — برای ثبت مساوی، دکمه مساوی کنار نام تیم‌ها را بزن.", "Noch kein Gewinner gewählt – für ein Unentschieden den Unentschieden-Knopf neben den Teamnamen drücken.")}
-            </p>
-            <div className="flex gap-2">
-              <Button
-                size="lg"
-                className="h-12 flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
-                disabled={cmd.isPending || remMs > 0}
-                title={
-                  remMs > 0
-                    ? t("نتیجه فقط بعد از سوت پایان (۰۰:۰۰) ثبت می‌شود.", "Das Ergebnis kann erst nach dem Abpfiff (00:00) gespeichert werden.")
-                    : undefined
-                }
-                onClick={() => {
-                  const winner =
-                    winnerTeam ||
-                    (goalsA > goalsB ? state.teamA : goalsB > goalsA ? state.teamB : DRAW);
-                  runOp({ op: "result", winner });
-                }}
-              >
-                {t("ثبت نتیجه و چرخش تیم‌ها", "Ergebnis speichern & rotieren")}
-              </Button>
-            </div>
-            {remMs > 0 && (
-              <p className="text-[11px] text-center text-amber-700 dark:text-amber-300">
-                {t(
-                  "نتیجه فقط بعد از سوت پایان (۰۰:۰۰) ثبت می‌شود — وسط بازی نمی‌شود نتیجه را ثبت کرد.",
-                  "Das Ergebnis kann erst nach dem Abpfiff (00:00) gespeichert werden – nicht mitten im Spiel.",
-                )}
+            {remMs === 0 && (
+              <p className="text-[11px] text-muted-foreground text-center">
+                {winnerTeam === DRAW
+                  ? t("مساوی انتخاب شده است.", "Unentschieden ausgewählt.")
+                  : winnerName
+                    ? `${t("برنده:", "Gewinner:")} ${winnerName}`
+                    : goalsA > goalsB
+                      ? `${t("پیشتاز:", "Führend:")} ${state.teamA}`
+                      : goalsB > goalsA
+                        ? `${t("پیشتاز:", "Führend:")} ${state.teamB}`
+                        : t("هنوز برنده‌ای انتخاب نشده — برای ثبت مساوی، دکمه مساوی کنار نام تیم‌ها را بزن.", "Noch kein Gewinner gewählt – für ein Unentschieden den Unentschieden-Knopf neben den Teamnamen drücken.")}
               </p>
             )}
+            <Button
+              size="lg"
+              className="h-12 w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+              disabled={cmd.isPending || remMs > 0}
+              title={
+                remMs > 0
+                  ? t("نتیجه فقط بعد از سوت پایان (۰۰:۰۰) ثبت می‌شود.", "Das Ergebnis kann erst nach dem Abpfiff (00:00) gespeichert werden.")
+                  : undefined
+              }
+              onClick={() => {
+                const winner = winnerTeam || (goalsA > goalsB ? state.teamA : goalsB > goalsA ? state.teamB : DRAW);
+                runOp({ op: "result", winner });
+              }}
+            >
+              {t("ثبت نتیجه و چرخش تیم‌ها", "Ergebnis speichern & rotieren")}
+            </Button>
           </div>
         </>
       ) : (
@@ -1590,13 +1535,9 @@ function TimerPage() {
           <div className="text-xs font-bold text-muted-foreground">⚽ {t("گلزنان برتر امروز", "Top-Torschützen heute")}</div>
           <div className="flex flex-wrap gap-1.5">
             {scorers.slice(0, 5).map((sc) => {
-              const name =
-                teamData.members.find((m) => m.id === sc.userId)?.full_name ?? t("بازیکن", "Spieler");
+              const name = teamData.members.find((m) => m.id === sc.userId)?.full_name ?? t("بازیکن", "Spieler");
               return (
-                <span
-                  key={sc.userId}
-                  className="text-xs bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-bold px-2.5 py-1 rounded-full"
-                >
+                <span key={sc.userId} className="text-xs bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-bold px-2.5 py-1 rounded-full">
                   {name}: {sc.goals}
                 </span>
               );
@@ -1604,12 +1545,8 @@ function TimerPage() {
             {guests
               .filter((g) => (guestGoals[g.id]?.count ?? 0) > 0)
               .map((g) => (
-                <span
-                  key={g.id}
-                  className="text-xs bg-amber-500/10 text-amber-700 dark:text-amber-400 font-bold px-2.5 py-1 rounded-full"
-                >
-                  {g.name}: {guestGoals[g.id]!.count} · {t("مهمان", "Gast")} ·{" "}
-                  {t("فقط همین گوشی", "Nur auf diesem Gerät")}
+                <span key={g.id} className="text-xs bg-amber-500/10 text-amber-700 dark:text-amber-400 font-bold px-2.5 py-1 rounded-full">
+                  {g.name}: {guestGoals[g.id]!.count} · {t("مهمان", "Gast")} · {t("فقط همین گوشی", "Nur auf diesem Gerät")}
                 </span>
               ))}
           </div>
