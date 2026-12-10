@@ -114,7 +114,7 @@ export function BudgetPage() {
                         title={t("ویرایش تراکنش", "Buchung bearbeiten")}
                         aria-label={t("ویرایش تراکنش", "Buchung bearbeiten")}
                         onClick={() => {
-                          setEditing(t);
+                          setEditing(transaction);
                           setOpen(true);
                           action.reset();
                         }}

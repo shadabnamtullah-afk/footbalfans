@@ -156,7 +156,7 @@ function TimerPage() {
   const [newTimerName, setNewTimerName] = useState("");
   const [showCreateTimer, setShowCreateTimer] = useState(false);
 
-  const [view, setView] = useState<"auto" | "setup" | "summary">("auto");
+  const [view, setView] = useState<"auto" | "setup" | "summary" | "match">("auto");
   const [minutesInput, setMinutesInput] = useState(7);
   const [teamInputs, setTeamInputs] = useState(() => [t("تیم قرمز", "Team Rot"), t("تیم آبی", "Team Blau"), "", ""]);
 
