@@ -1241,14 +1241,20 @@ function TimerPage() {
             {/* Team A — Draw — Team B in one row. The base Button class is
                 whitespace-nowrap, so names get whitespace-normal + wrapping
                 here; a long team name must never clip to a single letter.
-                Tapping a team picks ONLY the goal team. The winner is
+                The row must also never overflow the card on a phone: every
+                grid cell gets min-w-0 (grid items default to min-width auto,
+                so the nowrap "Als Gewinner wählen" button used to force the
+                columns wider than the card and push Team B — "تیم قرمز" —
+                out past the card's right edge). Both buttons in each cell
+                are w-full + min-w-0 and wrap, so the row always fits inside
+                the box. Tapping a team picks ONLY the goal team. The winner is
                 picked only with the small control underneath it — and only
                 the picked team ever shows the 🏆 Gewinner badge. The other
                 side shows a quiet neutral "choose as winner" action (no
                 trophy emoji, no "?"), so there is never a second badge to
                 confuse it with. Tapping the badged team again, or Draw,
                 clears the pick. */}
-            <div className="grid grid-cols-[1fr_auto_1fr] gap-2 items-stretch">
+            <div className="grid min-w-0 w-full grid-cols-[1fr_auto_1fr] gap-1.5 sm:gap-2 items-stretch">
               {[state.teamA, state.teamB].map((team, idx) => {
                 const selected = (goalTeam || state.teamA) === team;
                 const isWinner = winnerTeam === team;
@@ -1259,9 +1265,9 @@ function TimerPage() {
                     ? "bg-emerald-600 hover:bg-emerald-700"
                     : "bg-sky-600 hover:bg-sky-700";
                 const cell = (
-                  <div key={team} className="flex flex-col gap-1.5">
+                  <div key={team} className="flex min-w-0 flex-col gap-1.5">
                     <Button
-                      className={`min-h-14 h-auto py-2.5 px-2 font-bold text-sm whitespace-normal flex-col gap-1 text-center ${
+                      className={`min-h-14 h-auto w-full min-w-0 py-2.5 px-2 font-bold text-sm whitespace-normal flex-col gap-1 text-center ${
                         selected
                           ? `${teamColour} text-white`
                           : "bg-background hover:bg-muted"
@@ -1278,7 +1284,7 @@ function TimerPage() {
                     <Button
                       size="sm"
                       variant={isWinner ? "default" : "outline"}
-                      className={`h-9 font-bold gap-1.5 text-xs ${
+                      className={`h-auto min-h-9 w-full min-w-0 py-1.5 px-1.5 font-bold gap-1 text-[11px] sm:text-xs whitespace-normal leading-tight text-center ${
                         isWinner
                           ? "bg-amber-400 hover:bg-amber-500 text-amber-950 border-amber-400"
                           : "text-muted-foreground"
@@ -1311,7 +1317,7 @@ function TimerPage() {
                     <Button
                       variant={winnerTeam === DRAW ? "default" : "outline"}
                       disabled={cmd.isPending}
-                      className="min-h-14 h-auto px-2.5 font-bold whitespace-normal text-center text-[11px] leading-tight"
+                      className="min-h-14 h-auto min-w-0 px-2 font-bold whitespace-normal text-center text-[11px] leading-tight"
                       title={t("مساوی", "Unentschieden")}
                       onClick={() => {
                         triggerHapticFeedback();
