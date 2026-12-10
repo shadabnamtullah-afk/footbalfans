@@ -15,6 +15,7 @@ import {
   RefreshCw,
   Send,
   Check,
+  X,
   Undo2,
   Goal as GoalIcon,
   Trash2,
@@ -162,6 +163,7 @@ function TimerPage() {
 
   const [goalPlayerId, setGoalPlayerId] = useState("");
   const [goalTeam, setGoalTeam] = useState("");
+  const [goalSearch, setGoalSearch] = useState("");
   const [sharedSuccess, setSharedSuccess] = useState(false);
 
   useEffect(() => {
@@ -336,6 +338,11 @@ function TimerPage() {
 
   const stats = teamStats(state);
   const scorers = topScorers(state);
+  // Last 3 distinct scorers from the current game's goals, most recent first.
+  const recentScorerIds = [...new Set([...state.goals].reverse().map((g) => g.userId))].slice(0, 3);
+  const filteredMembers = goalSearch.trim()
+    ? approvedMembers.filter((m) => m.full_name.includes(goalSearch.trim()))
+    : approvedMembers;
   const topWinsTeam = stats[0];
   const topStreakTeam = [...stats].sort((a, b) => b.maxStreak - a.maxStreak)[0];
 
@@ -871,32 +878,105 @@ function TimerPage() {
               <GoalIcon className="w-3.5 h-3.5 text-emerald-600" />
               {t("ثبت گل (اضافه شدن به جدول گلزنان):", "Tor erfassen (wird zur Torschützenliste hinzugefügt):")}
             </div>
+            <div className="grid grid-cols-2 gap-2">
+              {[state.teamA, state.teamB].map((team) => {
+                const selected = (goalTeam || state.teamA) === team;
+                return (
+                  <Button
+                    key={team}
+                    className={`h-12 font-bold text-sm truncate ${
+                      selected
+                        ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                        : "bg-background hover:bg-muted"
+                    }`}
+                    variant={selected ? "default" : "outline"}
+                    onClick={() => {
+                      triggerHapticFeedback();
+                      setGoalTeam(team);
+                    }}
+                  >
+                    {team}
+                  </Button>
+                );
+              })}
+            </div>
+            {recentScorerIds.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-bold text-muted-foreground">
+                  {t("گلزنان اخیر:", "Letzte Torschützen:")}
+                </span>
+                {recentScorerIds.map((id) => {
+                  const m = approvedMembers.find((member) => member.id === id);
+                  if (!m) return null;
+                  return (
+                    <Button
+                      key={id}
+                      size="sm"
+                      variant="outline"
+                      className={`h-9 px-2.5 rounded-full text-xs font-bold ${
+                        goalPlayerId === id ? "bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600" : ""
+                      }`}
+                      onClick={() => {
+                        triggerHapticFeedback();
+                        setGoalPlayerId(id);
+                      }}
+                    >
+                      {m.full_name}
+                    </Button>
+                  );
+                })}
+              </div>
+            )}
+            {approvedMembers.length > 8 && (
+              <input
+                value={goalSearch}
+                onChange={(e) => setGoalSearch(e.target.value)}
+                placeholder={t("جستجوی بازیکن...", "Spieler suchen...")}
+                aria-label={t("جستجوی بازیکن", "Spieler suchen")}
+                className="w-full h-10 px-3 rounded-xl border bg-background text-sm"
+              />
+            )}
+            <div className="grid grid-cols-2 gap-2 max-h-64 overflow-y-auto">
+              {filteredMembers.map((m) => {
+                const selected = goalPlayerId === m.id;
+                return (
+                  <Button
+                    key={m.id}
+                    variant="outline"
+                    className={`min-h-14 h-auto py-2 px-2.5 justify-start gap-2 text-sm font-bold ${
+                      selected
+                        ? "bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 ring-2 ring-emerald-700"
+                        : ""
+                    }`}
+                    onClick={() => {
+                      triggerHapticFeedback();
+                      setGoalPlayerId(m.id);
+                    }}
+                  >
+                    <span
+                      className={`w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-sm font-extrabold ${
+                        selected ? "bg-white/25 text-white" : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
+                      }`}
+                    >
+                      {m.full_name.charAt(0)}
+                    </span>
+                    <span className="truncate text-right flex-1 min-w-0">
+                      {m.full_name}
+                      {m.jersey_number != null ? ` · ${m.jersey_number}` : ""}
+                    </span>
+                  </Button>
+                );
+              })}
+              {!filteredMembers.length && (
+                <p className="col-span-2 text-xs text-muted-foreground text-center py-2">
+                  {t("بازیکنی پیدا نشد.", "Kein Spieler gefunden.")}
+                </p>
+              )}
+            </div>
             <div className="flex gap-1.5">
-              <select
-                value={goalTeam || state.teamA}
-                onChange={(e) => setGoalTeam(e.target.value)}
-                className="h-10 px-2 rounded-xl border bg-background text-xs font-bold w-28 shrink-0"
-              >
-                <option value={state.teamA}>{state.teamA}</option>
-                <option value={state.teamB}>{state.teamB}</option>
-              </select>
-
-              <select
-                value={goalPlayerId}
-                onChange={(e) => setGoalPlayerId(e.target.value)}
-                className="h-10 px-2 rounded-xl border bg-background text-xs flex-1 min-w-0"
-              >
-                <option value="">{t("انتخاب گلزن...", "Torschützen auswählen...")}</option>
-                {approvedMembers.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.full_name}
-                  </option>
-                ))}
-              </select>
-
               <Button
                 size="sm"
-                className="h-10 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold shrink-0"
+                className="h-12 flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
                 disabled={!goalPlayerId || cmd.isPending}
                 onClick={() => {
                   if (!goalPlayerId) return;
@@ -905,11 +985,23 @@ function TimerPage() {
                     op: "goal",
                     goal: { userId: goalPlayerId, team: goalTeam || state.teamA },
                   });
-                  setGoalPlayerId("");
+                  // Keep the player selected so a second goal is one tap.
                 }}
               >
                 +1 {t("گل", "Tor")}
               </Button>
+              {goalPlayerId && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-12 px-3 shrink-0"
+                  title={t("پاک کردن انتخاب", "Auswahl löschen")}
+                  aria-label={t("پاک کردن انتخاب", "Auswahl löschen")}
+                  onClick={() => setGoalPlayerId("")}
+                >
+                  <X className="w-4 h-4" />
+                </Button>
+              )}
             </div>
           </div>
 

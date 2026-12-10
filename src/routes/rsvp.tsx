@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Check, X, CalendarDays, Clock3, MapPin, Users, Share2, Lock, Phone } from "lucide-react";
+import { Check, X, CalendarDays, CalendarPlus, Clock3, MapPin, Users, Share2, Lock, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { downloadMatchIcs } from "@/components/team/matches";
 import { getPublicRsvpData, teamAction } from "@/lib/team/functions";
 import { triggerHapticFeedback } from "@/lib/team/haptics";
 import { localizeMatchTitle } from "@/lib/team/i18n";
@@ -102,6 +103,20 @@ function PublicRsvpPage() {
             <Button variant="ghost" size="sm" onClick={shareOnWhatsApp} className="gap-1.5 text-xs">
               <Share2 className="w-4 h-4" />
               ارسال در واتساپ
+            </Button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                triggerHapticFeedback();
+                downloadMatchIcs(match);
+              }}
+              className="gap-1.5 text-xs"
+            >
+              <CalendarPlus className="w-4 h-4" />
+              افزودن به تقویم
             </Button>
           </div>
 

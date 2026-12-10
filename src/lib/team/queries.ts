@@ -3,9 +3,8 @@ import { getTeamState, getTimers } from "./functions";
 export const teamOptions = queryOptions({
   queryKey: ["team"],
   queryFn: () => getTeamState(),
-  staleTime: 300_000,
+  staleTime: 60_000,
   gcTime: 600_000,
-  refetchInterval: 60_000,
   refetchOnWindowFocus: false,
   retry: 1,
 });

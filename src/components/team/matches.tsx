@@ -3,6 +3,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
   CalendarDays,
+  CalendarPlus,
   MapPin,
   Clock3,
   Users,
@@ -19,10 +20,11 @@ import {
   Send,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { teamOptions } from "@/lib/team/queries";
+import { teamOptions, timersOptions } from "@/lib/team/queries";
 import { triggerHapticFeedback } from "@/lib/team/haptics";
+import { topScorers } from "@/lib/team/timer";
 import { localizeMatchTitle, tr, useT } from "@/lib/team/i18n";
-import { roster, fa, money, dateFa, timeFa, dayNum, monthName, berlinLocalToIso, isoToBerlinLocal, type Match, type Member } from "@/lib/team/rules";
+import { roster, fa, money, dateFa, timeFa, dayNum, monthName, berlinLocalToIso, isoToBerlinLocal, TIME_ZONE, type Match, type Member } from "@/lib/team/rules";
 import court from "@/assets/futsal-court.jpg.asset.json";
 import {
   Heading,
@@ -192,6 +194,57 @@ function shareMatch(match: Match, members: Member[]) {
   const text = `⚽ Footballfans\n${localizeMatchTitle(match.title)}\n📅 ${dateFa(match.starts_at, true)} · ${timeFa(match.starts_at)}\n📍 ${match.location}\n💰 ${money(match.cost)}\n\n${tr("بازیکنان حاضر:", "Angemeldete Spieler:")}\n${names || tr("هنوز کسی ثبت‌نام نکرده", "Noch keine Anmeldungen")}\n${waiting ? `\n${tr("لیست انتظار:", "Warteliste:")} ${waiting}` : ""}\n${fa(r.remaining)} ${tr("جای خالی", "freie Plätze")}`;
   window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
 }
+/** Berlin wall time "YYYYMMDDTHHMMSS" for an ISO instant (for .ics DTSTART/DTEND). */
+function berlinWallIcs(iso: string) {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: TIME_ZONE,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(new Date(iso))
+      .map((x) => [x.type, x.value]),
+  );
+  return `${p["year"]}${p["month"]}${p["day"]}T${p["hour"]}${p["minute"]}${p["second"]}`;
+}
+
+const icsEscape = (s: string) => s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
+
+/** Build a 2-hour calendar event for a match and download it as a .ics file. Client-side only. */
+export function downloadMatchIcs(match: Match) {
+  const start = new Date(match.starts_at);
+  const end = new Date(start.getTime() + 2 * 60 * 60_000);
+  const dtstamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const ics = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//Footballfans//Futsal Match//EN",
+    "BEGIN:VEVENT",
+    `UID:${match.id}@footballfans`,
+    `DTSTAMP:${dtstamp}`,
+    `DTSTART;TZID=${TIME_ZONE}:${berlinWallIcs(match.starts_at)}`,
+    `DTEND;TZID=${TIME_ZONE}:${berlinWallIcs(end.toISOString())}`,
+    `SUMMARY:${icsEscape(localizeMatchTitle(match.title))}`,
+    `LOCATION:${icsEscape(match.location)}`,
+    `DESCRIPTION:${icsEscape(`Footballfans · ${match.location}`)}`,
+    "END:VEVENT",
+    "END:VCALENDAR",
+    "",
+  ].join("\r\n");
+  const url = URL.createObjectURL(new Blob([ics], { type: "text/calendar;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "match.ics";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
 function shareRsvpLink(match?: Match) {
   const rsvpUrl = `${window.location.origin}/rsvp`;
   const text = match
@@ -202,12 +255,41 @@ function shareRsvpLink(match?: Match) {
 export function MatchesPage() {
   const { data } = useSuspenseQuery(teamOptions);
   const t = useT();
+  const action = useAction();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Match>();
   const [tab, setTab] = useState("upcoming");
+  const [recurringBusy, setRecurringBusy] = useState(false);
+  const [recurringDone, setRecurringDone] = useState(false);
   const upcomingMatches = data.matches
     .filter((m) => new Date(m.starts_at) > new Date())
     .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+  // Template for recurring matches: the next upcoming match, else the latest match.
+  const recurringBase = upcomingMatches[0] ?? data.matches[0];
+  const createNextFourWeeks = async () => {
+    if (!recurringBase || recurringBusy) return;
+    triggerHapticFeedback();
+    setRecurringBusy(true);
+    setRecurringDone(false);
+    try {
+      const base = new Date(recurringBase.starts_at).getTime();
+      for (const weeks of [1, 2, 3, 4]) {
+        await action.mutateAsync({
+          action: "match",
+          title: recurringBase.title,
+          starts_at: new Date(base + weeks * 7 * 24 * 60 * 60_000).toISOString(),
+          location: recurringBase.location,
+          max_players: recurringBase.max_players,
+          cost: recurringBase.cost,
+        });
+      }
+      setRecurringDone(true);
+    } catch {
+      // ActionError below shows the failure.
+    } finally {
+      setRecurringBusy(false);
+    }
+  };
   const matches = data.matches
     .filter((m) =>
       tab === "upcoming" ? new Date(m.starts_at) > new Date() : new Date(m.starts_at) <= new Date(),
@@ -236,10 +318,26 @@ export function MatchesPage() {
                 <Plus />
                 {t("بازی تازه", "Neues Spiel")}
               </Button>
+              {recurringBase && (
+                <Button
+                  variant="outline"
+                  disabled={recurringBusy}
+                  onClick={createNextFourWeeks}
+                  title={t("۴ بازی بعدی را با همان عنوان، سالن، ظرفیت و هزینه می‌سازد", "Erstellt die nächsten 4 Spiele mit demselben Namen, Ort, Kapazität und Kosten")}
+                >
+                  <CalendarPlus />
+                  {recurringBusy
+                    ? t("در حال ساخت...", "Wird erstellt...")
+                    : recurringDone
+                      ? t("۴ بازی ساخته شد ✓", "4 Spiele erstellt ✓")
+                      : t("ساخت ۴ هفته بعد", "Nächste 4 Wochen erstellen")}
+                </Button>
+              )}
             </>
           )}
         </div>
       </Heading>
+      <ActionError error={action.error} />
       <div className="filter-tabs">
         <Button
           variant="ghost"
@@ -351,6 +449,10 @@ export function MatchesPage() {
                   <Button variant="ghost" onClick={() => shareMatch(match, data.members)}>
                     <Share2 />
                     {t("ارسال لیست در واتساپ", "Liste per WhatsApp senden")}
+                  </Button>
+                  <Button variant="ghost" onClick={() => downloadMatchIcs(match)}>
+                    <CalendarPlus />
+                    {t("افزودن به تقویم", "Zum Kalender hinzufügen")}
                   </Button>
                 </div>
               </div>
@@ -630,11 +732,53 @@ export function Dashboard() {
 }
 export function LeaderboardPage() {
   const { data } = useSuspenseQuery(teamOptions);
+  const { data: timersData } = useSuspenseQuery(timersOptions);
   const t = useT();
   const ranked = [...data.summary.stats].sort((a, b) => b.games - a.games);
+  const gamesByMember = new Map(ranked.map((s) => [s.id, s.games]));
+  // Goals recorded in the timers still stored (today's timers only — history resets on newDay).
+  const scorerTotals = new Map<string, number>();
+  for (const timer of timersData.timers) {
+    for (const s of topScorers(timer.state)) {
+      scorerTotals.set(s.userId, (scorerTotals.get(s.userId) ?? 0) + s.goals);
+    }
+  }
+  const scorers = [...scorerTotals.entries()]
+    .map(([userId, goals]) => ({ userId, goals }))
+    .sort((a, b) => b.goals - a.goals || (gamesByMember.get(b.userId) ?? 0) - (gamesByMember.get(a.userId) ?? 0));
+  // Player of the week = top scorer this week, tie-broken by attendance. Wins are recorded
+  // per team name, not per player, so no "most wins" claim is made here.
+  const playerOfTheWeek = scorers[0];
+  const playerOfTheWeekMember = playerOfTheWeek
+    ? data.members.find((m) => m.id === playerOfTheWeek.userId)
+    : undefined;
   return (
     <>
       <Heading title={t("جدول بیشترین حاضری", "Teilnahme-Rangliste")} subtitle={t("رفاقت یعنی همیشه پای تیم بودن.", "Teamgeist heißt, immer für das Team da zu sein.")} />
+      {playerOfTheWeek && playerOfTheWeekMember && (
+        <div className="panel section-space" style={{ borderColor: "rgb(16 185 129 / 0.4)" }}>
+          <div className="list-row">
+            <span className="row-rank top">
+              <Goal size={18} />
+            </span>
+            <Avatar large member={playerOfTheWeekMember} />
+            <div className="list-row-body">
+              <strong>{playerOfTheWeekMember.full_name}</strong>
+              <small>{t("بازیکن هفته", "Spieler:in der Woche")} · {t("بهترین گلزن این هفته", "Top-Torschütze:in diese Woche")}</small>
+            </div>
+            <div className="row-value">
+              {fa(playerOfTheWeek.goals)}
+              <small>{t("گل", "Tore")}</small>
+            </div>
+          </div>
+          <p className="text-xs text-muted-foreground" style={{ marginTop: 8 }}>
+            {t(
+              "فقط گل‌های ثبت‌شده در تایمرهای امروز؛ رکورد فصل نیست.",
+              "Nur Tore, die in den heutigen Timern erfasst wurden – kein Saisonrekord.",
+            )}
+          </p>
+        </div>
+      )}
       <div className="leaderboard-top">
         {ranked.slice(0, 3).map((s, i) => (
           <div className="podium" key={s.id}>
@@ -671,6 +815,41 @@ export function LeaderboardPage() {
           </div>
         ))}
         {!ranked.length && <Empty text={t("بعد از اولین بازی، جدول حاضری شکل می‌گیرد.", "Nach dem ersten Spiel wird die Teilnahmetabelle angezeigt.")} />}
+      </div>
+      <div className="section-space">
+        <Section title={t("بهترین گلزنان", "Top-Torschützen")}>
+          <div className="panel">
+            {scorers.length ? (
+              scorers.slice(0, 5).map((s, i) => {
+                const member = data.members.find((m) => m.id === s.userId);
+                return (
+                  <div className="list-row" key={s.userId}>
+                    <span className={`row-rank${i < 3 ? " top" : ""}`}>
+                      {i === 0 ? <Goal size={18} /> : fa(i + 1)}
+                    </span>
+                    <Avatar member={member} />
+                    <div className="list-row-body">
+                      <strong>{member?.full_name ?? t("بازیکن", "Spieler:in")}</strong>
+                      <small>{positionLabel(member?.position ?? "", t)}</small>
+                    </div>
+                    <div className="row-value">
+                      {fa(s.goals)}
+                      <small>{t("گل", "Tore")}</small>
+                    </div>
+                  </div>
+                );
+              })
+            ) : (
+              <Empty text={t("هنوز گلی در تایمر امروز ثبت نشده است.", "Heute wurde noch kein Tor im Timer erfasst.")} icon={<Goal />} />
+            )}
+            <p className="text-xs text-muted-foreground" style={{ marginTop: 8 }}>
+              {t(
+                "گل‌های تایمرهای امروز؛ رکورد فصل نیست.",
+                "Tore aus den heutigen Timern – kein Saisonrekord.",
+              )}
+            </p>
+          </div>
+        </Section>
       </div>
     </>
   );

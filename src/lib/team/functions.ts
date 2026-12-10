@@ -54,19 +54,19 @@ export const getTeamState = createServerFn({ method: "GET" }).handler(async () =
         .from("matches")
         .select("*,attendance(user_id,response,created_at)")
         .order("starts_at", { ascending: false })
-        .limit(200),
+        .limit(50),
       supabaseAdmin
         .from("transactions")
         .select("*")
         .order("occurred_at", { ascending: false })
-        .limit(500),
+        .limit(200),
       supabaseAdmin.from("tasks").select("*").order("due_date").limit(300),
       supabaseAdmin
         .from("posts")
         .select("*,likes(user_id)")
         .order("created_at", { ascending: false })
-        .limit(100),
-      supabaseAdmin.from("messages").select("*").order("created_at", { ascending: false }).limit(100),
+        .limit(30),
+      supabaseAdmin.from("messages").select("*").order("created_at", { ascending: false }).limit(50),
       supabaseAdmin.rpc("team_summary"),
       supabaseAdmin.from("team_tasks").select("*").order("created_at", { ascending: false }).limit(300),
     ]),
