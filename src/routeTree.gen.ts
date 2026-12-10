@@ -18,10 +18,12 @@ import { Route as TeamBudgetRouteImport } from './routes/_team.budget'
 import { Route as TeamLeaderboardRouteImport } from './routes/_team.leaderboard'
 import { Route as TeamMatchesRouteImport } from './routes/_team.matches'
 import { Route as TeamOverviewRouteImport } from './routes/_team.overview'
+import { Route as TeamPassRouteImport } from './routes/_team.pass'
 import { Route as TeamProfileRouteImport } from './routes/_team.profile'
 import { Route as TeamTasksRouteImport } from './routes/_team.tasks'
 import { Route as TeamTimerRouteImport } from './routes/_team.timer'
 import { Route as TeamWallRouteImport } from './routes/_team.wall'
+import { Route as TeamPassPlayerIdRouteImport } from './routes/_team.pass.$playerId'
 import { Route as ApiPublicTeamLiveRouteImport } from './routes/api/public/team-live'
 
 const IndexRoute = IndexRouteImport.update({
@@ -68,6 +70,11 @@ const TeamOverviewRoute = TeamOverviewRouteImport.update({
   path: '/overview',
   getParentRoute: () => TeamRoute,
 } as any)
+const TeamPassRoute = TeamPassRouteImport.update({
+  id: '/pass',
+  path: '/pass',
+  getParentRoute: () => TeamRoute,
+} as any)
 const TeamProfileRoute = TeamProfileRouteImport.update({
   id: '/profile',
   path: '/profile',
@@ -88,6 +95,11 @@ const TeamWallRoute = TeamWallRouteImport.update({
   path: '/wall',
   getParentRoute: () => TeamRoute,
 } as any)
+const TeamPassPlayerIdRoute = TeamPassPlayerIdRouteImport.update({
+  id: '/$playerId',
+  path: '/$playerId',
+  getParentRoute: () => TeamPassRoute,
+} as any)
 const ApiPublicTeamLiveRoute = ApiPublicTeamLiveRouteImport.update({
   id: '/api/public/team-live',
   path: '/api/public/team-live',
@@ -103,10 +115,12 @@ export interface FileRoutesByFullPath {
   '/leaderboard': typeof TeamLeaderboardRoute
   '/matches': typeof TeamMatchesRoute
   '/overview': typeof TeamOverviewRoute
+  '/pass': typeof TeamPassRouteWithChildren
   '/profile': typeof TeamProfileRoute
   '/tasks': typeof TeamTasksRoute
   '/timer': typeof TeamTimerRoute
   '/wall': typeof TeamWallRoute
+  '/pass/$playerId': typeof TeamPassPlayerIdRoute
   '/api/public/team-live': typeof ApiPublicTeamLiveRoute
 }
 export interface FileRoutesByTo {
@@ -118,10 +132,12 @@ export interface FileRoutesByTo {
   '/leaderboard': typeof TeamLeaderboardRoute
   '/matches': typeof TeamMatchesRoute
   '/overview': typeof TeamOverviewRoute
+  '/pass': typeof TeamPassRouteWithChildren
   '/profile': typeof TeamProfileRoute
   '/tasks': typeof TeamTasksRoute
   '/timer': typeof TeamTimerRoute
   '/wall': typeof TeamWallRoute
+  '/pass/$playerId': typeof TeamPassPlayerIdRoute
   '/api/public/team-live': typeof ApiPublicTeamLiveRoute
 }
 export interface FileRoutesById {
@@ -135,10 +151,12 @@ export interface FileRoutesById {
   '/_team/leaderboard': typeof TeamLeaderboardRoute
   '/_team/matches': typeof TeamMatchesRoute
   '/_team/overview': typeof TeamOverviewRoute
+  '/_team/pass': typeof TeamPassRouteWithChildren
   '/_team/profile': typeof TeamProfileRoute
   '/_team/tasks': typeof TeamTasksRoute
   '/_team/timer': typeof TeamTimerRoute
   '/_team/wall': typeof TeamWallRoute
+  '/_team/pass/$playerId': typeof TeamPassPlayerIdRoute
   '/api/public/team-live': typeof ApiPublicTeamLiveRoute
 }
 export interface FileRouteTypes {
@@ -152,10 +170,12 @@ export interface FileRouteTypes {
     | '/leaderboard'
     | '/matches'
     | '/overview'
+    | '/pass'
     | '/profile'
     | '/tasks'
     | '/timer'
     | '/wall'
+    | '/pass/$playerId'
     | '/api/public/team-live'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -167,10 +187,12 @@ export interface FileRouteTypes {
     | '/leaderboard'
     | '/matches'
     | '/overview'
+    | '/pass'
     | '/profile'
     | '/tasks'
     | '/timer'
     | '/wall'
+    | '/pass/$playerId'
     | '/api/public/team-live'
   id:
     | '__root__'
@@ -183,10 +205,12 @@ export interface FileRouteTypes {
     | '/_team/leaderboard'
     | '/_team/matches'
     | '/_team/overview'
+    | '/_team/pass'
     | '/_team/profile'
     | '/_team/tasks'
     | '/_team/timer'
     | '/_team/wall'
+    | '/_team/pass/$playerId'
     | '/api/public/team-live'
   fileRoutesById: FileRoutesById
 }
@@ -263,6 +287,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TeamOverviewRouteImport
       parentRoute: typeof TeamRoute
     }
+    '/_team/pass': {
+      id: '/_team/pass'
+      path: '/pass'
+      fullPath: '/pass'
+      preLoaderRoute: typeof TeamPassRouteImport
+      parentRoute: typeof TeamRoute
+    }
     '/_team/profile': {
       id: '/_team/profile'
       path: '/profile'
@@ -291,6 +322,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TeamWallRouteImport
       parentRoute: typeof TeamRoute
     }
+    '/_team/pass/$playerId': {
+      id: '/_team/pass/$playerId'
+      path: '/$playerId'
+      fullPath: '/pass/$playerId'
+      preLoaderRoute: typeof TeamPassPlayerIdRouteImport
+      parentRoute: typeof TeamPassRoute
+    }
     '/api/public/team-live': {
       id: '/api/public/team-live'
       path: '/api/public/team-live'
@@ -301,12 +339,25 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface TeamPassRouteChildren {
+  TeamPassPlayerIdRoute: typeof TeamPassPlayerIdRoute
+}
+
+const TeamPassRouteChildren: TeamPassRouteChildren = {
+  TeamPassPlayerIdRoute: TeamPassPlayerIdRoute,
+}
+
+const TeamPassRouteWithChildren = TeamPassRoute._addFileChildren(
+  TeamPassRouteChildren,
+)
+
 interface TeamRouteChildren {
   TeamAdminRoute: typeof TeamAdminRoute
   TeamBudgetRoute: typeof TeamBudgetRoute
   TeamLeaderboardRoute: typeof TeamLeaderboardRoute
   TeamMatchesRoute: typeof TeamMatchesRoute
   TeamOverviewRoute: typeof TeamOverviewRoute
+  TeamPassRoute: typeof TeamPassRouteWithChildren
   TeamProfileRoute: typeof TeamProfileRoute
   TeamTasksRoute: typeof TeamTasksRoute
   TeamTimerRoute: typeof TeamTimerRoute
@@ -319,6 +370,7 @@ const TeamRouteChildren: TeamRouteChildren = {
   TeamLeaderboardRoute: TeamLeaderboardRoute,
   TeamMatchesRoute: TeamMatchesRoute,
   TeamOverviewRoute: TeamOverviewRoute,
+  TeamPassRoute: TeamPassRouteWithChildren,
   TeamProfileRoute: TeamProfileRoute,
   TeamTasksRoute: TeamTasksRoute,
   TeamTimerRoute: TeamTimerRoute,

@@ -248,6 +248,46 @@ export type Database = {
           },
         ]
       }
+      player_endorsements: {
+        Row: {
+          created_at: string
+          id: string
+          player_id: string
+          skill_key: string
+          voter_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          player_id: string
+          skill_key: string
+          voter_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          player_id?: string
+          skill_key?: string
+          voter_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "player_endorsements_player_id_fkey"
+            columns: ["player_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "player_endorsements_voter_id_fkey"
+            columns: ["voter_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       posts: {
         Row: {
           body: string
@@ -478,10 +518,13 @@ export type Database = {
           avatar_url: string | null
           created_at: string
           full_name: string
+          futsal_position: string | null
           id: string
           jersey_number: number | null
           pin_hash: string
           position: string
+          preferred_foot: string | null
+          selected_strengths: string[]
           session_version: number
           status: string
           whatsapp_number: string
@@ -491,10 +534,13 @@ export type Database = {
           avatar_url?: string | null
           created_at?: string
           full_name: string
+          futsal_position?: string | null
           id?: string
           jersey_number?: number | null
           pin_hash: string
           position?: string
+          preferred_foot?: string | null
+          selected_strengths?: string[]
           session_version?: number
           status?: string
           whatsapp_number: string
@@ -503,10 +549,13 @@ export type Database = {
           avatar_url?: string | null
           created_at?: string
           full_name?: string
+          futsal_position?: string | null
           id?: string
           jersey_number?: number | null
           pin_hash?: string
           position?: string
+          preferred_foot?: string | null
+          selected_strengths?: string[]
           session_version?: number
           status?: string
           whatsapp_number?: string
