@@ -1005,6 +1005,7 @@
   grid-template-columns: repeat(3, 1fr);
   gap: 18px;
   margin-bottom: 28px;
+  align-items: end;
 }
 .podium {
   background: var(--card);
@@ -1040,6 +1041,29 @@
   color: var(--muted-foreground);
   font-weight: 400;
 }
+/* True podium: 1st in the middle and tallest, 2nd right, 3rd left (RTL: column 1 is right). */
+.podium-1 {
+  grid-column: 2;
+  min-height: 250px;
+  padding-top: 40px;
+}
+.podium-2 {
+  grid-column: 1;
+  min-height: 212px;
+}
+.podium-3 {
+  grid-column: 3;
+  min-height: 212px;
+}
+.podium .medal-gold {
+  color: var(--gold);
+}
+.podium .medal-silver {
+  color: #94a3b8;
+}
+.podium .medal-bronze {
+  color: #b45309;
+}
 .progress-track {
   height: 5px;
   width: 100%;
@@ -1051,6 +1075,21 @@
 .progress-fill {
   height: 100%;
   background: var(--primary);
+}
+.progress-track.capacity {
+  height: 8px;
+  margin: 0 0 14px;
+}
+.progress-fill.full {
+  background: var(--destructive);
+}
+.roster-stack {
+  margin-bottom: 12px;
+}
+.avatar-more {
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 10px;
 }
 .gallery-grid {
   display: grid;

@@ -410,6 +410,29 @@ export function MatchesPage() {
                     {r.remaining ? `${fa(r.remaining)} ${t("جای خالی", "freie Plätze")}` : t("ظرفیت تکمیل", "Ausgebucht")}
                   </span>
                 </div>
+                <div
+                  className="progress-track capacity"
+                  role="progressbar"
+                  aria-valuenow={r.players.length}
+                  aria-valuemin={0}
+                  aria-valuemax={match.max_players}
+                  aria-label={t("ظرفیت بازی", "Spielkapazität")}
+                >
+                  <div
+                    className={`progress-fill${r.remaining ? "" : " full"}`}
+                    style={{ width: `${match.max_players ? Math.min(100, Math.round((r.players.length / match.max_players) * 100)) : 0}%` }}
+                  />
+                </div>
+                {r.players.length > 0 && (
+                  <div className="avatar-stack roster-stack">
+                    {r.players.slice(0, 8).map((p) => (
+                      <Avatar key={p.user_id} member={data.members.find((m) => m.id === p.user_id)} />
+                    ))}
+                    {r.players.length > 8 && (
+                      <span className="avatar avatar-more">+{fa(r.players.length - 8)}</span>
+                    )}
+                  </div>
+                )}
                 <div className="roster-players">
                   {r.players.map((p) => {
                     const u = data.members.find((m) => m.id === p.user_id);
@@ -829,8 +852,8 @@ export function LeaderboardPage() {
       )}
       <div className="leaderboard-top">
         {ranked.slice(0, 3).map((s, i) => (
-          <div className="podium" key={s.id}>
-            <Trophy className="medal" />
+          <div className={`podium podium-${i + 1}`} key={s.id}>
+            <Trophy className={`medal medal-${i === 0 ? "gold" : i === 1 ? "silver" : "bronze"}`} />
             <div>
               <Avatar large member={data.members.find((m) => m.id === s.id)} />
             </div>
@@ -843,25 +866,29 @@ export function LeaderboardPage() {
         ))}
       </div>
       <div className="panel">
-        {ranked.map((s, i) => (
-          <div className="list-row" key={s.id}>
-            <span className={`row-rank${i < 3 ? " top" : ""}`}>{fa(i + 1)}</span>
-            <Avatar member={data.members.find((m) => m.id === s.id)} />
-            <div className="list-row-body">
-              <strong>{data.members.find((m) => m.id === s.id)?.full_name}</strong>
-              <small>{positionLabel(data.members.find((m) => m.id === s.id)?.position ?? "", t)}</small>
+        {ranked.map((s, i) => {
+          const pct = data.summary.past_matches
+            ? Math.round((s.games / data.summary.past_matches) * 100)
+            : 0;
+          return (
+            <div className="list-row" key={s.id}>
+              <span className={`row-rank${i < 3 ? " top" : ""}`}>{fa(i + 1)}</span>
+              <Avatar member={data.members.find((m) => m.id === s.id)} />
+              <div className="list-row-body">
+                <strong>{data.members.find((m) => m.id === s.id)?.full_name}</strong>
+                <small>{positionLabel(data.members.find((m) => m.id === s.id)?.position ?? "", t)}</small>
+                <div className="progress-track" aria-hidden="true">
+                  <div className="progress-fill" style={{ width: `${pct}%` }} />
+                </div>
+              </div>
+              <span className="tag">
+                {fa(pct)}
+                % {t("حاضری", "Teilnahme")}
+              </span>
+              <span className="row-value">{fa(s.games)} {t("بازی", "Spiele")}</span>
             </div>
-            <span className="tag">
-              {fa(
-                data.summary.past_matches
-                  ? Math.round((s.games / data.summary.past_matches) * 100)
-                  : 0,
-              )}
-              % {t("حاضری", "Teilnahme")}
-            </span>
-            <span className="row-value">{fa(s.games)} {t("بازی", "Spiele")}</span>
-          </div>
-        ))}
+          );
+        })}
         {!ranked.length && <Empty text={t("بعد از اولین بازی، جدول حاضری شکل می‌گیرد.", "Nach dem ersten Spiel wird die Teilnahmetabelle angezeigt.")} />}
       </div>
       <div className="section-space">
@@ -902,3 +929,4 @@ export function LeaderboardPage() {
     </>
   );
 }
+
