@@ -425,6 +425,9 @@ function TimerPage() {
       : `${t("بازی", "Spiel")} ${currentMatchIndex + 1}`;
 
   const stats = teamStats(state);
+  const testMode = !!state.testMode;
+  const topWinsTeam = stats[0];
+  const topStreakTeam = [...stats].sort((a, b) => b.maxStreak - a.maxStreak)[0];
   const winnerName = winnerTeam === DRAW ? null : winnerTeam || null;
   // شیر یا خط، بازی اول مساوی (فقط ۳ تیم): تا مدیر با سکه تعیین نکند
   // کدام تیم بماند، نتیجه ثبت نمی‌شود.
