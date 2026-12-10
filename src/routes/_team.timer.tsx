@@ -393,12 +393,29 @@ function TimerPage() {
   const presentIds = new Set(
     todaysMatches.flatMap((m) => roster(m).players.map((p) => p.user_id)),
   );
-  const scorerMembers = presentIds.size
+  // Dedupe by member id: the same person must never appear twice
+  // (present-first ordering + a duplicate member row would otherwise
+  // show e.g. "Shadab" twice). Different people with the same name stay.
+  const orderedMembers = presentIds.size
     ? [
         ...approvedMembers.filter((m) => presentIds.has(m.id)),
         ...approvedMembers.filter((m) => !presentIds.has(m.id)),
       ]
     : approvedMembers;
+  const scorerMembers = [...new Map(orderedMembers.map((m) => [m.id, m])).values()];
+  // If two different members share a name, show the jersey number so
+  // they can be told apart; fall back to a short id fragment.
+  const nameCounts = new Map<string, number>();
+  for (const m of scorerMembers) nameCounts.set(m.full_name, (nameCounts.get(m.full_name) ?? 0) + 1);
+  const scorerLabel = (m: { id: string; full_name: string; jersey_number?: number | null }) => {
+    const suffix =
+      m.jersey_number != null
+        ? ` · ${m.jersey_number}`
+        : (nameCounts.get(m.full_name) ?? 0) > 1
+          ? ` · ${m.id.slice(0, 4)}`
+          : "";
+    return `${m.full_name}${suffix}`;
+  };
   const guestList = guests.filter((g) => !goalSearch.trim() || g.name.includes(goalSearch.trim()));
   const filteredMembers = goalSearch.trim()
     ? scorerMembers.filter((m) => m.full_name.includes(goalSearch.trim()))
@@ -780,7 +797,7 @@ function TimerPage() {
   // صفحه ۲: زمین مسابقه زنده (Live Match)
   // ==========================================
   return (
-    <div className="max-w-md mx-auto flex flex-col items-center gap-3.5 py-3 px-4 select-none">
+    <div className="max-w-md mx-auto flex flex-col items-center gap-3 py-2 sm:py-3 px-4 select-none">
       {isWhistling && (
         <div className="fixed inset-0 pointer-events-none z-50 animate-pulse bg-red-500/25" aria-hidden />
       )}
@@ -893,7 +910,7 @@ function TimerPage() {
       <div className="grid grid-cols-3 items-center w-full bg-card border rounded-3xl p-5 shadow-md text-center">
         <div>
           <div className="text-xs text-muted-foreground">{t("تیم اول", "Team 1")}</div>
-          <div className="font-black text-lg truncate mt-1 text-emerald-600">{state.teamA}</div>
+          <div className="font-black text-base sm:text-lg break-words whitespace-normal leading-snug mt-1 text-emerald-600">{state.teamA}</div>
           <div className="text-6xl font-black text-emerald-600 mt-1" dir="ltr">{goalsA}</div>
         </div>
 
@@ -908,13 +925,13 @@ function TimerPage() {
 
         <div>
           <div className="text-xs text-muted-foreground">{t("تیم دوم", "Team 2")}</div>
-          <div className="font-black text-lg truncate mt-1 text-sky-600">{state.teamB}</div>
+          <div className="font-black text-base sm:text-lg break-words whitespace-normal leading-snug mt-1 text-sky-600">{state.teamB}</div>
           <div className="text-6xl font-black text-sky-600 mt-1" dir="ltr">{goalsB}</div>
         </div>
       </div>
 
       <div
-        className={`w-56 h-56 rounded-full border-8 flex flex-col items-center justify-center shadow-md transition-colors ${
+        className={`w-48 h-48 sm:w-56 sm:h-56 shrink-0 rounded-full border-8 flex flex-col items-center justify-center shadow-md transition-colors ${
           remMs === 0
             ? "border-destructive bg-destructive/10 text-destructive animate-pulse"
             : isRunning
@@ -922,7 +939,7 @@ function TimerPage() {
             : "border-muted bg-card text-foreground"
         }`}
       >
-        <span className="text-6xl font-black tracking-wider" dir="ltr">
+        <span className="text-5xl sm:text-6xl font-black tracking-wider" dir="ltr">
           {formattedTime}
         </span>
         <span className="font-mono text-lg font-bold tabular-nums text-muted-foreground" dir="ltr">
@@ -1022,32 +1039,55 @@ function TimerPage() {
               <GoalIcon className="w-3.5 h-3.5 text-emerald-600" />
               {t("ثبت گل (اضافه شدن به جدول گلزنان):", "Tor erfassen (wird zur Torschützenliste hinzugefügt):")}
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              {[state.teamA, state.teamB].map((team) => {
+            {/* Team A — Draw — Team B in one row. The base Button class is
+                whitespace-nowrap, so names get whitespace-normal + wrapping
+                here; a long team name must never clip to a single letter. */}
+            <div className="grid grid-cols-[1fr_auto_1fr] gap-2 items-stretch">
+              {[state.teamA, state.teamB].map((team, idx) => {
                 const selected = (goalTeam || state.teamA) === team;
                 const isWinner = winnerTeam === team;
-                return (
+                const btn = (
                   <Button
                     key={team}
-                    className={`h-12 font-bold text-sm ${
+                    className={`min-h-14 h-auto py-2.5 px-2 font-bold text-sm whitespace-normal flex-col gap-1 text-center ${
                       selected
                         ? "bg-emerald-600 hover:bg-emerald-700 text-white"
                         : "bg-background hover:bg-muted"
                     } ${isWinner ? "ring-2 ring-amber-400" : ""}`}
                     variant={selected ? "default" : "outline"}
+                    title={team}
                     onClick={() => {
                       triggerHapticFeedback();
                       setGoalTeam(team);
                       setWinnerTeam(team);
                     }}
                   >
-                    <span className="truncate">{team}</span>
+                    <span className="break-words whitespace-normal leading-snug w-full">{team}</span>
                     {isWinner && (
                       <span className="shrink-0 text-[11px] font-black bg-amber-400 text-amber-950 px-2 py-0.5 rounded-full">
                         🏆 {t("برنده", "Gewinner")}
                       </span>
                     )}
                   </Button>
+                );
+                return idx === 0 ? (
+                  <div key="row" className="contents">
+                    {btn}
+                    <Button
+                      variant={winnerTeam === DRAW ? "default" : "outline"}
+                      disabled={cmd.isPending}
+                      className="min-h-14 h-auto px-2.5 font-bold whitespace-normal text-center text-[11px] leading-tight"
+                      title={t("مساوی", "Unentschieden")}
+                      onClick={() => {
+                        triggerHapticFeedback();
+                        setWinnerTeam(winnerTeam === DRAW ? "" : DRAW);
+                      }}
+                    >
+                      {t("مساوی", "Unentschieden")}
+                    </Button>
+                  </div>
+                ) : (
+                  btn
                 );
               })}
             </div>
@@ -1099,6 +1139,7 @@ function TimerPage() {
                   <Button
                     key={m.id}
                     variant="outline"
+                    title={scorerLabel(m)}
                     className={`min-h-14 h-auto py-2 px-2.5 justify-start gap-2 text-sm font-bold ${
                       selected
                         ? "bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600 ring-2 ring-emerald-700"
@@ -1116,9 +1157,11 @@ function TimerPage() {
                     >
                       {m.full_name.charAt(0)}
                     </span>
-                    <span className="text-xs leading-snug break-words whitespace-normal text-right flex-1 min-w-0">
-                      {m.full_name}
-                      {m.jersey_number != null ? ` · ${m.jersey_number}` : ""}
+                    <span
+                      className="text-xs leading-snug break-words whitespace-normal text-start flex-1 min-w-0 line-clamp-2"
+                      title={scorerLabel(m)}
+                    >
+                      {scorerLabel(m)}
                     </span>
                   </Button>
                 );
@@ -1194,7 +1237,7 @@ function TimerPage() {
             <div className="flex gap-1.5">
               <Button
                 size="sm"
-                className="h-12 flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                className="h-12 flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold disabled:opacity-100 disabled:bg-emerald-600/40 disabled:text-white/90"
                 disabled={!goalPlayerId || cmd.isPending}
                 onClick={() => {
                   if (!goalPlayerId) return;
@@ -1250,20 +1293,9 @@ function TimerPage() {
                     ? `${t("پیشتاز:", "Führend:")} ${state.teamA}`
                     : goalsB > goalsA
                       ? `${t("پیشتاز:", "Führend:")} ${state.teamB}`
-                      : t("هنوز برنده‌ای انتخاب نشده — برای ثبت مساوی، دکمه مساوی را بزن.", "Noch kein Gewinner gewählt – für ein Unentschieden den Unentschieden-Knopf drücken.")}
+                      : t("هنوز برنده‌ای انتخاب نشده — برای ثبت مساوی، دکمه مساوی کنار نام تیم‌ها را بزن.", "Noch kein Gewinner gewählt – für ein Unentschieden den Unentschieden-Knopf neben den Teamnamen drücken.")}
             </p>
             <div className="flex gap-2">
-              <Button
-                variant={winnerTeam === DRAW ? "default" : "outline"}
-                disabled={cmd.isPending}
-                className="h-12 px-4 font-bold shrink-0"
-                onClick={() => {
-                  triggerHapticFeedback();
-                  setWinnerTeam(winnerTeam === DRAW ? "" : DRAW);
-                }}
-              >
-                {t("مساوی", "Unentschieden")}
-              </Button>
               <Button
                 size="lg"
                 className="h-12 flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
