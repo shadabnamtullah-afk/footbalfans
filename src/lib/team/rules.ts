@@ -35,6 +35,10 @@ export type Member = {
   avatar_path?: string | null;
   position: string;
   jersey_number: number | null;
+  // Futsal Pass fields (added by the Lovable migration; optional until then).
+  futsal_position?: string | null;
+  preferred_foot?: string | null;
+  selected_strengths?: string[] | null;
   status: string;
   role: string;
   session_version?: number;

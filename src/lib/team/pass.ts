@@ -1,0 +1,325 @@
+// Futsal Pass — server data. Same auth pattern as the rest of the team app:
+// custom phone+PIN session (session.server) + service-role Supabase client.
+// No auth.uid() is assumed anywhere: every function goes through requireMember().
+// All new columns/tables are optional here: until the Lovable migration is
+// applied, reads fall back to defaults and writes throw a clear FA message.
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+import { topScorers, type GameRecord } from "./timer";
+import type { Member } from "./rules";
+
+export type FutsalPosition = "goalkeeper" | "defender" | "winger" | "pivot";
+export type PreferredFoot = "right" | "left" | "both";
+export const FUTSAL_POSITIONS: FutsalPosition[] = ["goalkeeper", "defender", "winger", "pivot"];
+export const PREFERRED_FEET: PreferredFoot[] = ["right", "left", "both"];
+export const STRENGTH_KEYS = [
+  "teamwork",
+  "shooting",
+  "passing",
+  "dribbling",
+  "defense",
+  "speed",
+  "stamina",
+] as const;
+export type StrengthKey = (typeof STRENGTH_KEYS)[number];
+
+export const STRENGTH_COLORS: Record<StrengthKey, string> = {
+  teamwork: "#34D399",
+  shooting: "#38BDF8",
+  passing: "#A78BFA",
+  dribbling: "#FBBF24",
+  defense: "#FB923C",
+  speed: "#F472B6",
+  stamina: "#22D3EE",
+};
+
+// Persian position stored on users.position -> futsal position fallback.
+export function futsalPositionFromLegacy(position: string): FutsalPosition {
+  if (position === "دروازه‌بان") return "goalkeeper";
+  if (position === "مدافع") return "defender";
+  if (position === "مهاجم") return "pivot";
+  return "winger";
+}
+
+export type FormResult = "W" | "D" | "L";
+export type PassEndorsement = { skill: StrengthKey; count: number; mine: boolean };
+export type FutsalPassData = {
+  meId: string;
+  player: {
+    id: string;
+    full_name: string;
+    avatar_url: string | null;
+    avatar_path: string | null;
+    position: string;
+    jersey_number: number | null;
+    futsal_position: FutsalPosition;
+    preferred_foot: PreferredFoot;
+    selected_strengths: StrengthKey[];
+  };
+  goals: number;
+  matches: number;
+  goalsPerMatch: string;
+  form: { results: FormResult[]; wins: number; draws: number; losses: number; goalsLast5: number };
+  endorsements: PassEndorsement[];
+  totalEndorsements: number;
+};
+
+const LOVABLE_MSG =
+  "این بخش هنوز در پایگاه داده فعال نشده است؛ از Lovable بخواه مهاجرت Futsal Pass را اعمال کند.";
+const isMissingColumn = (e: unknown) =>
+  e instanceof Error && /column|does not exist|PGRST204|42703/i.test(e.message);
+
+async function signedAvatarUrl(path: string | null): Promise<string | null> {
+  if (!path) return null;
+  const { supabaseAdmin } = await import("./session.server");
+  // Pass photos live in the player-avatars bucket; older profile photos in team-images.
+  for (const bucket of ["player-avatars", "team-images"]) {
+    const { data } = await supabaseAdmin.storage.from(bucket).createSignedUrl(path, 3600);
+    if (data?.signedUrl) return data.signedUrl;
+  }
+  return null;
+}
+
+export const getFutsalPass = createServerFn({ method: "GET" })
+  .inputValidator(z.object({ playerId: z.string().uuid() }))
+  .handler(async ({ data }): Promise<FutsalPassData> => {
+    const { requireMember, supabaseAdmin } = await import("./session.server");
+    const me = await requireMember();
+    const { data: user, error } = await supabaseAdmin
+      .from("users")
+      .select("id,full_name,avatar_url,position,jersey_number,status")
+      .eq("id", data.playerId)
+      .maybeSingle();
+    if (error || !user) throw new Error("بازیکن پیدا نشد.");
+    if (user.status !== "approved" && me.id !== user.id && me.role !== "admin")
+      throw new Error("بازیکن پیدا نشد.");
+
+    // New pass columns — missing until the Lovable migration runs.
+    let futsal_position: FutsalPosition | null = null;
+    let preferred_foot: PreferredFoot | null = null;
+    let selected_strengths: string[] | null = null;
+    try {
+      const { data: passCols, error: passError } = await supabaseAdmin
+        .from("users")
+        .select("futsal_position,preferred_foot,selected_strengths")
+        .eq("id", data.playerId)
+        .maybeSingle();
+      if (passError) throw passError;
+      futsal_position = (passCols?.futsal_position as FutsalPosition | null) ?? null;
+      preferred_foot = (passCols?.preferred_foot as PreferredFoot | null) ?? null;
+      selected_strengths = (passCols?.selected_strengths as string[] | null) ?? null;
+    } catch {
+      futsal_position = null;
+      preferred_foot = null;
+      selected_strengths = null;
+    }
+    const strengths = (selected_strengths ?? ["teamwork"]).filter((s): s is StrengthKey =>
+      (STRENGTH_KEYS as readonly string[]).includes(s),
+    );
+    const chosenStrengths = strengths.length ? strengths : (["teamwork"] as StrengthKey[]);
+
+    // Endorsements — missing until the migration runs.
+    let endorsements: PassEndorsement[] = chosenStrengths.map((skill) => ({
+      skill,
+      count: 0,
+      mine: false,
+    }));
+    let totalEndorsements = 0;
+    try {
+      const { data: rows, error: endError } = await supabaseAdmin
+        .from("player_endorsements")
+        .select("skill_key,voter_id")
+        .eq("player_id", data.playerId);
+      if (endError) throw endError;
+      const bySkill = new Map<string, { count: number; mine: boolean }>();
+      for (const row of rows ?? []) {
+        const cur = bySkill.get(row.skill_key) ?? { count: 0, mine: false };
+        cur.count += 1;
+        if (row.voter_id === me.id) cur.mine = true;
+        bySkill.set(row.skill_key, cur);
+      }
+      endorsements = chosenStrengths.map((skill) => ({
+        skill,
+        count: bySkill.get(skill)?.count ?? 0,
+        mine: bySkill.get(skill)?.mine ?? false,
+      }));
+      totalEndorsements = rows?.length ?? 0;
+    } catch {
+      // Table not created yet — keep zero counts.
+    }
+
+    // Stats, synced with existing records. Matches: team_summary (all past
+    // matches, capacity-aware). Goals: timer records (today's timers only —
+    // history resets on newDay, same limitation as the leaderboard).
+    let matches = 0;
+    try {
+      const { data: summary } = await supabaseAdmin.rpc("team_summary");
+      const stats = (summary as { stats?: { id: string; games: number }[] } | null)?.stats ?? [];
+      matches = stats.find((s) => s.id === data.playerId)?.games ?? 0;
+    } catch {
+      matches = 0;
+    }
+    let goals = 0;
+    let formGames: { result: FormResult; goals: number }[] = [];
+    try {
+      const { data: timers } = await supabaseAdmin
+        .from("match_timers")
+        .select("state,created_at")
+        .order("created_at", { ascending: false })
+        .limit(10);
+      const records: GameRecord[] = [];
+      for (const t of timers ?? []) {
+        const state = t.state as { history?: GameRecord[]; goals?: { userId: string; team: string }[] } | null;
+        records.push(...(state?.history ?? []));
+      }
+      // Goals across all stored timer games (history + today's live games).
+      for (const t of timers ?? []) {
+        const state = t.state as { history?: GameRecord[]; goals?: { userId: string; team: string }[] } | null;
+        if (!state) continue;
+        goals += topScorers(state as never).find((s) => s.userId === data.playerId)?.goals ?? 0;
+      }
+      // Recent form: only games where this player scored are attributable to
+      // them (teams are stored by name, not by roster). Last 5, newest first.
+      const scored: { result: FormResult; goals: number }[] = [];
+      for (let i = records.length - 1; i >= 0 && scored.length < 5; i--) {
+        const rec = records[i]!;
+        const mine = rec.goals.filter((g) => g.userId === data.playerId);
+        if (!mine.length) continue;
+        const team = mine[0]!.team;
+        scored.push({
+          result: rec.winner === "DRAW" ? "D" : rec.winner === team ? "W" : "L",
+          goals: mine.length,
+        });
+      }
+      formGames = scored.reverse();
+    } catch {
+      goals = 0;
+      formGames = [];
+    }
+    const wins = formGames.filter((g) => g.result === "W").length;
+    const draws = formGames.filter((g) => g.result === "D").length;
+    const losses = formGames.filter((g) => g.result === "L").length;
+    const goalsLast5 = formGames.reduce((n, g) => n + g.goals, 0);
+
+    const avatar_path = user.avatar_url;
+    return {
+      meId: me.id,
+      player: {
+        id: user.id,
+        full_name: user.full_name,
+        avatar_url: await signedAvatarUrl(avatar_path),
+        avatar_path,
+        position: user.position,
+        jersey_number: user.jersey_number,
+        futsal_position: futsal_position ?? futsalPositionFromLegacy(user.position),
+        preferred_foot: preferred_foot ?? "right",
+        selected_strengths: chosenStrengths,
+      },
+      goals,
+      matches,
+      goalsPerMatch: matches > 0 ? (goals / matches).toFixed(2) : "0.00",
+      form: { results: formGames.map((g) => g.result), wins, draws, losses, goalsLast5 },
+      endorsements,
+      totalEndorsements,
+    };
+  });
+
+export const updateFutsalPass = createServerFn({ method: "POST" })
+  .inputValidator(
+    z.object({
+      jersey_number: z.number().int().min(1).max(99),
+      futsal_position: z.enum(FUTSAL_POSITIONS),
+      preferred_foot: z.enum(PREFERRED_FEET),
+      selected_strengths: z.array(z.enum(STRENGTH_KEYS)).min(1).max(4),
+      avatar_url: z.string().max(300).nullable(),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const { requireMember, supabaseAdmin } = await import("./session.server");
+    const me = await requireMember();
+    if (data.avatar_url && !data.avatar_url.startsWith(`${me.id}/`))
+      throw new Error("عکس پروفایل معتبر نیست.");
+    try {
+      const { error } = await supabaseAdmin
+        .from("users")
+        .update({
+          jersey_number: data.jersey_number,
+          futsal_position: data.futsal_position,
+          preferred_foot: data.preferred_foot,
+          selected_strengths: data.selected_strengths,
+          ...(data.avatar_url !== null ? { avatar_url: data.avatar_url } : {}),
+        })
+        .eq("id", me.id);
+      if (error) throw error;
+    } catch (e) {
+      if (isMissingColumn(e)) throw new Error(LOVABLE_MSG);
+      throw new Error("ذخیره نشد؛ اطلاعات را بررسی و دوباره امتحان کن.");
+    }
+    return true;
+  });
+
+export const toggleEndorsement = createServerFn({ method: "POST" })
+  .inputValidator(
+    z.object({ playerId: z.string().uuid(), skillKey: z.enum(STRENGTH_KEYS) }),
+  )
+  .handler(async ({ data }) => {
+    const { requireMember, supabaseAdmin } = await import("./session.server");
+    const me = await requireMember();
+    if (data.playerId === me.id) throw new Error("نمی‌توانی مهارت خودت را تایید کنی.");
+    try {
+      const { data: existing, error: readError } = await supabaseAdmin
+        .from("player_endorsements")
+        .select("id")
+        .eq("voter_id", me.id)
+        .eq("player_id", data.playerId)
+        .eq("skill_key", data.skillKey)
+        .maybeSingle();
+      if (readError) throw readError;
+      if (existing) {
+        const { error } = await supabaseAdmin
+          .from("player_endorsements")
+          .delete()
+          .eq("id", existing.id);
+        if (error) throw error;
+      } else {
+        const { error } = await supabaseAdmin.from("player_endorsements").insert({
+          voter_id: me.id,
+          player_id: data.playerId,
+          skill_key: data.skillKey,
+        });
+        if (error) throw error;
+      }
+      const { count, error: countError } = await supabaseAdmin
+        .from("player_endorsements")
+        .select("id", { count: "exact", head: true })
+        .eq("player_id", data.playerId)
+        .eq("skill_key", data.skillKey);
+      if (countError) throw countError;
+      return { endorsed: !existing, count: count ?? 0 };
+    } catch (e) {
+      if (e instanceof Error && e.message === "نمی‌توانی مهارت خودت را تایید کنی.") throw e;
+      if (isMissingColumn(e)) throw new Error(LOVABLE_MSG);
+      throw new Error("تایید مهارت ذخیره نشد.");
+    }
+  });
+
+export const getPassUploadUrl = createServerFn({ method: "POST" })
+  .inputValidator(
+    z.object({
+      type: z.enum(["image/jpeg", "image/png", "image/webp"]),
+      size: z.number().positive().max(8 * 1024 * 1024),
+    }),
+  )
+  .handler(async ({ data }) => {
+    const { requireMember, supabaseAdmin } = await import("./session.server");
+    const me = await requireMember();
+    const ext = data.type === "image/png" ? "png" : data.type === "image/webp" ? "webp" : "jpg";
+    const path = `${me.id}/${crypto.randomUUID()}.${ext}`;
+    const { data: upload, error } = await supabaseAdmin.storage
+      .from("player-avatars")
+      .createSignedUploadUrl(path);
+    if (error || !upload) throw new Error("بارگذاری عکس آماده نشد؛ باکت عکس هنوز ساخته نشده است.");
+    return { path, url: upload.signedUrl };
+  });
+
+export type { Member };

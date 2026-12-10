@@ -15,6 +15,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Timer,
+  IdCard,
   Languages,
   Download,
   Share,
@@ -39,6 +40,7 @@ export const navItems = [
   { to: "/overview", fa: "خانه تیم", de: "Startseite", icon: LayoutDashboard },
   { to: "/matches", fa: "بازی‌های هفتگی", de: "Spiele", icon: CalendarDays },
   { to: "/leaderboard", fa: "جدول حاضری", de: "Tabelle", icon: Trophy },
+  { to: "/pass", fa: "فوتسال پاس", de: "Futsal-Pass", icon: IdCard },
   { to: "/budget", fa: "صندوق تیم", de: "Teamkasse", icon: Wallet },
   { to: "/tasks", fa: "تقسیم کارها", de: "Aufgaben", icon: ClipboardList },
   { to: "/timer", fa: "تایمر بازی", de: "Spiel-Timer", icon: Timer },
@@ -121,7 +123,7 @@ export function TeamLayout() {
         <Brand />
         <div className="nav-label">{t("فضای تیم", "Team-Bereich")}</div>
         <nav className="sidebar-nav">
-          {navItems.slice(0, 7).map((i) => (
+          {navItems.slice(0, 8).map((i) => (
             <Link key={i.to} to={i.to} className={`nav-item${path === i.to ? " active" : ""}`}>
               <i.icon />
               {t(i.fa, i.de)}
@@ -144,7 +146,9 @@ export function TeamLayout() {
         </nav>
         <div className="sidebar-bottom">
           <div className="sidebar-profile">
-            <Avatar member={data.me} />
+            <Link to="/pass" aria-label={t("فوتسال پاس", "Futsal-Pass")} title={t("فوتسال پاس", "Futsal-Pass")}>
+              <Avatar member={data.me} />
+            </Link>
             <Link to="/profile">
               <strong>{data.me.full_name}</strong>
               <small>{data.me.role === "admin" ? t("مدیر تیم", "Admin") : t("عضو تیم", "Mitglied")}</small>
