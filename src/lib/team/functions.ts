@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { authSchema, pinSchema, type Member } from "./rules";
 import type { Json } from "@/integrations/supabase/types";
-import { applyOp, emptyTimer, timerOpSchema, type TimerState } from "./timer";
+import { applyOp, emptyTimer, normalizeTimerState, timerOpSchema, type TimerState } from "./timer";
 const id = z.string().uuid();
 export const getCurrentMember = createServerFn({ method: "GET" }).handler(async () => {
   const { currentMember } = await import("./session.server");
@@ -538,7 +538,10 @@ export const getTimers = createServerFn({ method: "GET" }).handler(async () => {
     serverNow: Date.now(),
     canControl: me.role === "admin" || controllers.includes(me.id),
     controllers,
-    timers: (timers.data ?? []).map((t) => ({ ...t, state: t.state as unknown as TimerState })),
+    // Normalise stored state: an old/corrupt row must never crash the
+    // timer page or the leaderboard (missing/non-array history, teams,
+    // undo or goals).
+    timers: (timers.data ?? []).map((t) => ({ ...t, state: normalizeTimerState(t.state) })),
   };
 });
 export const timerCommand = createServerFn({ method: "POST" })
@@ -572,6 +575,24 @@ export const timerCommand = createServerFn({ method: "POST" })
       }
       return true;
     }
+    if (data.kind === "delete") {
+      // Same rule as deleteSession: only an admin may remove a whole timer
+      // with all its goals and results. A timer controller cannot.
+      if (me.role !== "admin") throw new Error("فقط مدیر تیم می‌تواند تایمر را حذف کند.");
+      const { error } = await supabaseAdmin.from("match_timers").delete().eq("id", data.id);
+      if (error) throw new Error("تایمر حذف نشد.");
+      try {
+        await supabaseAdmin.from("admin_audit_log").insert({
+          actor_id: me.id,
+          action: "timer.deleted",
+          target_user_id: null,
+          detail: { timer_id: data.id },
+        });
+      } catch {
+        // Audit logging is best-effort only.
+      }
+      return true;
+    }
     if (me.role !== "admin") {
       const { data: c, error } = await supabaseAdmin
         .from("timer_controllers")
@@ -589,11 +610,6 @@ export const timerCommand = createServerFn({ method: "POST" })
         .single();
       if (error || !timer) throw new Error("تایمر ساخته نشد.");
       return timer.id;
-    }
-    if (data.kind === "delete") {
-      const { error } = await supabaseAdmin.from("match_timers").delete().eq("id", data.id);
-      if (error) throw new Error("تایمر حذف نشد.");
-      return true;
     }
     for (let attempt = 0; attempt < 3; attempt++) {
       const { data: row, error } = await supabaseAdmin
@@ -614,7 +630,7 @@ export const timerCommand = createServerFn({ method: "POST" })
       }
       let next: TimerState;
       try {
-        next = applyOp({ ...emptyTimer(), ...(row.state as object) } as TimerState, data.op, Date.now());
+        next = applyOp(normalizeTimerState(row.state), data.op, Date.now());
       } catch {
         throw new Error("این کار با وضعیت فعلی بازی ممکن نیست.");
       }

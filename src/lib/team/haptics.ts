@@ -31,6 +31,28 @@ async function tryTorchBlink() {
   }
 }
 
+let torchWarmedUp = false;
+/**
+ * Warm up the torch permission on the first Start tap (a user gesture), so
+ * the 00:00 torch blink does not pop a camera-permission dialog mid-game.
+ * Best-effort and silent: a denied/unsupported torch only loses the blink,
+ * sound + vibration + screen flash remain. The stream is closed at once;
+ * the granted permission is what persists.
+ */
+export function warmUpTorch() {
+  if (torchWarmedUp) return;
+  torchWarmedUp = true;
+  try {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) return;
+    void navigator.mediaDevices
+      .getUserMedia({ video: { facingMode: "environment" } })
+      .then((stream) => stream.getTracks().forEach((t) => t.stop()))
+      .catch(() => {});
+  } catch {
+    // Silent: torch is optional.
+  }
+}
+
 // Timer end: strong vibration + torch blink (3 blinks), repeated until stopped.
 export function startTimerEndAlert() {
   stopTimerEndAlert();

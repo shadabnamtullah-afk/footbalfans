@@ -6,6 +6,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { topScorers, type GameRecord } from "./timer";
+import { berlinDateKey } from "./rules";
 import type { Member } from "./rules";
 
 export type FutsalPosition = "goalkeeper" | "defender" | "winger" | "pivot";
@@ -167,14 +168,27 @@ export const getFutsalPass = createServerFn({ method: "GET" })
         .select("state,created_at")
         .order("created_at", { ascending: false })
         .limit(10);
+      // Only today's timers count (Berlin date). A row without a usable
+      // created_at is treated as today, so real today's data is never lost.
+      const todayKey = berlinDateKey(Date.now());
+      const todayTimers = (timers ?? []).filter((t) => {
+        const created = (t as { created_at?: string | null }).created_at;
+        return (
+          !created ||
+          Number.isNaN(Date.parse(created)) ||
+          berlinDateKey(created) === todayKey
+        );
+      });
       const records: GameRecord[] = [];
-      for (const t of timers ?? []) {
+      for (const t of todayTimers) {
         const state = t.state as { history?: GameRecord[]; goals?: { userId: string; team: string }[]; testMode?: boolean } | null;
         if (state?.testMode) continue; // Test-mode timers never count for stats.
-        records.push(...(state?.history ?? []));
+        // Records carry their own testMode flag: a game recorded in test
+        // mode stays test even if test mode was switched off afterwards.
+        records.push(...(state?.history ?? []).filter((r) => !r.testMode));
       }
       // Goals across all stored timer games (history + today's live games).
-      for (const t of timers ?? []) {
+      for (const t of todayTimers) {
         const state = t.state as { history?: GameRecord[]; goals?: { userId: string; team: string }[]; testMode?: boolean } | null;
         if (!state || state.testMode) continue; // Test-mode timers never count for stats.
         goals += topScorers(state as never).find((s) => s.userId === data.playerId)?.goals ?? 0;

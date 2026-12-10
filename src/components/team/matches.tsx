@@ -24,7 +24,7 @@ import { teamOptions, timersOptions } from "@/lib/team/queries";
 import { triggerHapticFeedback } from "@/lib/team/haptics";
 import { topScorers } from "@/lib/team/timer";
 import { localizeMatchTitle, tr, useT } from "@/lib/team/i18n";
-import { roster, fa, money, dateFa, timeFa, dayNum, monthName, berlinLocalToIso, isoToBerlinLocal, TIME_ZONE, type Match, type Member } from "@/lib/team/rules";
+import { roster, fa, money, dateFa, timeFa, dayNum, monthName, berlinLocalToIso, isoToBerlinLocal, berlinDateKey, TIME_ZONE, type Match, type Member } from "@/lib/team/rules";
 import court from "@/assets/futsal-court.jpg.asset.json";
 import {
   Heading,
@@ -809,7 +809,13 @@ export function LeaderboardPage() {
   const gamesByMember = new Map(ranked.map((s) => [s.id, s.games]));
   // Goals recorded in the timers still stored (today's timers only — history resets on newDay).
   const scorerTotals = new Map<string, number>();
+  const todayKey = berlinDateKey(Date.now());
   for (const timer of timersData.timers) {
+    // Only timers created today (Berlin) count; a row without a usable
+    // created_at is treated as today, so real today's data is never lost.
+    const created = (timer as { created_at?: string | null }).created_at;
+    if (created && !Number.isNaN(Date.parse(created)) && berlinDateKey(created) !== todayKey)
+      continue;
     if ((timer.state as { testMode?: boolean } | null)?.testMode) continue; // Test-mode timers never count.
     for (const s of topScorers(timer.state)) {
       scorerTotals.set(s.userId, (scorerTotals.get(s.userId) ?? 0) + s.goals);

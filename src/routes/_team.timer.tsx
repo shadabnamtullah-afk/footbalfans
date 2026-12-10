@@ -27,7 +27,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useAction } from "@/components/team/shared";
 import { getTimers, timerCommand } from "@/lib/team/functions";
-import { startTimerEndAlert, stopTimerEndAlert, triggerHapticFeedback } from "@/lib/team/haptics";
+import { startTimerEndAlert, stopTimerEndAlert, triggerHapticFeedback, warmUpTorch } from "@/lib/team/haptics";
 import { teamOptions } from "@/lib/team/queries";
 import { localizeError, useLang, useT } from "@/lib/team/i18n";
 import {
@@ -37,7 +37,7 @@ import {
   topScorers,
   type TimerOp,
 } from "@/lib/team/timer";
-import { roster } from "@/lib/team/rules";
+import { berlinDateKey, roster } from "@/lib/team/rules";
 
 export const Route = createFileRoute("/_team/timer")({
   component: TimerPage,
@@ -91,6 +91,11 @@ function playWhistle(loopUntilStopped = false) {
         : new (window.AudioContext ||
             (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
     activeAudioCtx = ctx;
+    // A fresh context starts suspended in iOS Safari until a user gesture
+    // resumes it — without this the 00:00 whistle stays silent.
+    if (ctx.state === "suspended") {
+      void ctx.resume().catch(() => {});
+    }
 
     const triggerPattern = () => {
       if (!activeAudioCtx || activeAudioCtx.state === "closed") return;
@@ -169,13 +174,24 @@ function TimerPage() {
   const timersQuery = useQuery({
     queryKey: ["live-timers"],
     queryFn: () => getTimers(),
-    refetchInterval: 3000,
+    // SSE (layout) is the live path and invalidates live-timers on every
+    // change; the poll below is only a fallback. While a game is running
+    // the countdown is computed client-side from endsAt, so no poll is
+    // needed at all — poll every 3s only while idle, so a game started on
+    // another phone still appears promptly if SSE ever drops.
+    refetchInterval: (data) =>
+      (data?.timers ?? []).some((t) => t.state?.running) ? false : 3000,
     refetchOnWindowFocus: false,
   });
 
   const cmd = useMutation({
     mutationFn: (data: Parameters<typeof timerCommand>[0]["data"]) => timerCommand({ data }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["live-timers"] }),
+    // The leaderboard reads ["team", "timers"], so a goal/result must
+    // refresh it too — otherwise it stays stale for up to 30s.
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["live-timers"] });
+      qc.invalidateQueries({ queryKey: ["team", "timers"] });
+    },
   });
 
   const [selectedTimerId, setSelectedTimerId] = useState<string | null>(null);
@@ -189,20 +205,29 @@ function TimerPage() {
   const [goalPlayerId, setGoalPlayerId] = useState("");
   const [goalTeam, setGoalTeam] = useState("");
   const [goalSearch, setGoalSearch] = useState("");
-  // Winner selection reuses the team buttons; "" = none yet, DRAW = draw.
+  // Winner is picked ONLY via the separate 🏆 button under a team — tapping
+  // a team button selects just the goal team ("" = none yet, DRAW = draw).
   const [winnerTeam, setWinnerTeam] = useState("");
   // Guests are local to this session only — never created as real members.
   const [guests, setGuests] = useState<{ id: string; name: string }[]>([]);
   const [guestName, setGuestName] = useState("");
   const [guestGoals, setGuestGoals] = useState<Record<string, { team: string; count: number }>>({});
   const [sharedSuccess, setSharedSuccess] = useState(false);
+  // Set when sharing was blocked because test mode is on.
+  const [shareTestNotice, setShareTestNotice] = useState(false);
+  // Local +1-goal guard: the button is disabled from the first tap until
+  // the mutation settles, so a double-tap can never score twice.
+  const [scoring, setScoring] = useState(false);
+  // True once the user typed a team name: language switches then never
+  // rewrite it — only the untouched initial defaults are translated.
+  const teamNameEditedRef = useRef([false, false]);
 
   useEffect(() => {
     setTeamInputs((current) => {
       const next = [...current];
-      if (current[0] === "تیم قرمز" || current[0] === "Team Rot")
+      if (!teamNameEditedRef.current[0] && (current[0] === "تیم قرمز" || current[0] === "Team Rot"))
         next[0] = lang === "de" ? "Team Rot" : "تیم قرمز";
-      if (current[1] === "تیم آبی" || current[1] === "Team Blau")
+      if (!teamNameEditedRef.current[1] && (current[1] === "تیم آبی" || current[1] === "Team Blau"))
         next[1] = lang === "de" ? "Team Blau" : "تیم آبی";
       return next;
     });
@@ -215,16 +240,18 @@ function TimerPage() {
 
   const timers = timersQuery.data?.timers ?? [];
   const canControl = timersQuery.data?.canControl ?? false;
-  const serverOffset = timersQuery.data ? timersQuery.data.serverNow - Date.now() : 0;
+  // Server clock offset, computed ONCE per data fetch. Recomputing it on
+  // every render froze the countdown between refetches (now + offset always
+  // equalled the last serverNow) and made centiseconds fake.
+  const serverOffsetRef = useRef(0);
+  useEffect(() => {
+    if (timersQuery.data) serverOffsetRef.current = timersQuery.data.serverNow - Date.now();
+  }, [timersQuery.data]);
+  const serverOffset = serverOffsetRef.current;
 
   const activeTimer =
     timers.find((t) => t.id === selectedTimerId) ?? timers[0] ?? null;
   const state = activeTimer?.state ?? null;
-
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 100);
-    return () => clearInterval(id);
-  }, []);
 
   useEffect(() => {
     return () => {
@@ -236,9 +263,23 @@ function TimerPage() {
   const remMs = state ? remainingAt(state, now + serverOffset) : 0;
   const isRunning = !!state?.running && remMs > 0;
 
+  // NOTE: this effect must stay below `isRunning` — its dep array reads it.
+  useEffect(() => {
+    // The 100ms tick only runs while the game is running — otherwise the
+    // page re-rendered 10x/second for a clock that never moves.
+    if (!isRunning) return;
+    const id = setInterval(() => setNow(Date.now()), 100);
+    return () => clearInterval(id);
+  }, [isRunning]);
+
   useEffect(() => {
     if (prevRunningRef.current && state?.running && remMs === 0) {
       setIsWhistling(true);
+      // iOS may leave the context suspended until a later gesture: retry
+      // the resume at 00:00 so the whistle still has a chance to sound.
+      if (activeAudioCtx && activeAudioCtx.state === "suspended") {
+        void activeAudioCtx.resume().catch(() => {});
+      }
       playWhistle(true);
       startTimerEndAlert();
     }
@@ -281,12 +322,20 @@ function TimerPage() {
   }, [state?.teamA, state?.teamB, goalTeam]);
 
   const historyLength = state?.history.length ?? 0;
+  const activeTimerId = activeTimer?.id ?? null;
   useEffect(() => {
-    // A recorded result starts a new game: clear the winner pick and guest goals.
+    // A recorded result starts a new game, and switching timers starts a
+    // different one: in both cases the winner pick and guest goals of the
+    // previous game must not carry over.
     setWinnerTeam("");
     setGuestGoals({});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [historyLength]);
+  }, [historyLength, activeTimerId]);
+
+  // Clear the local double-tap guard once the mutation has settled.
+  useEffect(() => {
+    if (!cmd.isPending) setScoring(false);
+  }, [cmd.isPending]);
 
   const handleStopWhistle = () => {
     stopWhistle();
@@ -300,6 +349,22 @@ function TimerPage() {
     handleStopWhistle();
     setSharedSuccess(false);
     cmd.mutate({ kind: "op", id: activeTimer.id, op });
+  };
+
+  // Guest ids must be unique even for two guests added in the same
+  // millisecond: crypto.randomUUID() with a random Date.now() fallback.
+  // The "guest-" prefix is kept: goal taps detect guests with startsWith.
+  const newGuestId = () =>
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? `guest-${crypto.randomUUID()}`
+      : `guest-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
+  const addGuest = () => {
+    const name = guestName.trim();
+    if (!name) return;
+    const id = newGuestId();
+    setGuests((prev) => [...prev, { id, name }]);
+    setGoalPlayerId(id);
+    setGuestName("");
   };
 
   const handleCreateFirstTimer = async () => {
@@ -387,11 +452,17 @@ function TimerPage() {
   // Falls back to all approved members when nobody RSVP'd "in" today.
   // NOTE: this block must stay above `filteredMembers` — it declares
   // `scorerMembers`, which `filteredMembers` reads (TDZ crash if reversed).
+  // "Today" is the Berlin date, not the phone's timezone; the roster
+  // waitlist counts as attending too (they play when a spot frees up).
+  const todayKey = berlinDateKey(Date.now());
   const todaysMatches = teamData.matches.filter(
-    (m) => new Date(m.starts_at).toDateString() === new Date().toDateString(),
+    (m) => berlinDateKey(m.starts_at) === todayKey,
   );
   const presentIds = new Set(
-    todaysMatches.flatMap((m) => roster(m).players.map((p) => p.user_id)),
+    todaysMatches.flatMap((m) => {
+      const r = roster(m);
+      return [...r.players, ...r.waitlist].map((p) => p.user_id);
+    }),
   );
   // Dedupe by member id: the same person must never appear twice
   // (present-first ordering + a duplicate member row would otherwise
@@ -416,9 +487,22 @@ function TimerPage() {
           : "";
     return `${m.full_name}${suffix}`;
   };
-  const guestList = guests.filter((g) => !goalSearch.trim() || g.name.includes(goalSearch.trim()));
+  // Case-insensitive search with basic Arabic/Persian letter normalisation,
+  // so "shadab" finds "Shadab" and ی/ك/ة match their Persian forms.
+  const normalizeSearch = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[أإآٱ]/g, "ا")
+      .replace(/ى/g, "ی")
+      .replace(/ة/g, "ه")
+      .replace(/ك/g, "ک")
+      .replace(/ؤ/g, "و")
+      .replace(/ئ/g, "ی");
+  const guestList = guests.filter(
+    (g) => !goalSearch.trim() || normalizeSearch(g.name).includes(normalizeSearch(goalSearch.trim())),
+  );
   const filteredMembers = goalSearch.trim()
-    ? scorerMembers.filter((m) => m.full_name.includes(goalSearch.trim()))
+    ? scorerMembers.filter((m) => normalizeSearch(m.full_name).includes(normalizeSearch(goalSearch.trim())))
     : scorerMembers;
   const topWinsTeam = stats[0];
   const topStreakTeam = [...stats].sort((a, b) => b.maxStreak - a.maxStreak)[0];
@@ -438,11 +522,19 @@ function TimerPage() {
 
   const handleShareToWall = async () => {
     if (state.history.length === 0 || action.isPending) return;
+    // Test results must never reach the wall as if they were real: block
+    // sharing in test mode and say why. (Recorded test games are also
+    // filtered out of the stats below by their own testMode flag.)
+    if (testMode) {
+      setShareTestNotice(true);
+      return;
+    }
+    setShareTestNotice(false);
 
     const lines = [
       `📊 ${t("نتایج زنده مسابقات امروز", "Live-Ergebnisse von heute")} (${activeTimer.name} - ${state.history.length} ${t("بازی", "Spiele")}):`,
-      `🏆 ${t("بیشترین برد", "Meiste Siege")}: ${topWinsTeam?.team} (${topWinsTeam?.wins} ${t("برد", "Siege")})`,
-      `🔥 ${t("بیشترین برد متوالی", "Längste Siegesserie")}: ${topStreakTeam?.team} (${topStreakTeam?.maxStreak} ${t("برد پشت سر هم", "Siege in Folge")})`,
+      `🏆 ${t("بیشترین برد", "Meiste Siege")}: ${topWinsTeam?.team ?? "—"} (${topWinsTeam?.wins ?? 0} ${t("برد", "Siege")})`,
+      `🔥 ${t("بیشترین برد متوالی", "Längste Siegesserie")}: ${topStreakTeam?.team ?? "—"} (${topStreakTeam?.maxStreak ?? 0} ${t("برد پشت سر هم", "Siege in Folge")})`,
       ...(scorers.length > 0
         ? [
             `⚽ ${t("بهترین گلزنان", "Top-Torschützen")}: ${scorers
@@ -593,6 +685,9 @@ function TimerPage() {
                 const copy = [...teamInputs];
                 copy[idx] = e.target.value;
                 setTeamInputs(copy);
+                // A typed name is the user's own — a language switch must
+                // never translate it back to a default.
+                if (idx < 2) teamNameEditedRef.current[idx] = true;
               }}
               placeholder={
                 idx < 2
@@ -609,9 +704,31 @@ function TimerPage() {
             size="lg"
             className="h-13 text-base font-bold rounded-2xl"
             disabled={validTeams.length < 2 || cmd.isPending}
-            onClick={() => {
-              runOp({ op: "configure", minutes: minutesInput, teams: validTeams });
-              setView("match");
+            onClick={async () => {
+              // Starting wipes this timer's history and goals — confirm
+              // first, and only leave setup once configure really succeeded.
+              if (
+                !window.confirm(
+                  t(
+                    "با شروع مسابقات، تاریخچه و گل‌های این تایمر پاک می‌شود. ادامه می‌دهی؟",
+                    "Mit dem Start werden Verlauf und Tore dieses Timers gelöscht. Wirklich fortfahren?",
+                  ),
+                )
+              )
+                return;
+              triggerHapticFeedback();
+              handleStopWhistle();
+              setSharedSuccess(false);
+              try {
+                await cmd.mutateAsync({
+                  kind: "op",
+                  id: activeTimer.id,
+                  op: { op: "configure", minutes: minutesInput, teams: validTeams },
+                });
+                setView("match");
+              } catch {
+                // cmd.error is shown above the form; stay on setup.
+              }
             }}
           >
             {t("شروع مسابقات", "Spiele starten")} ({validTeams.length} {t("تیم", "Teams")})
@@ -658,18 +775,18 @@ function TimerPage() {
             <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3.5 text-center">
               <Trophy className="w-6 h-6 text-amber-500 mx-auto mb-1" />
               <div className="text-[11px] text-muted-foreground">{t("بیشترین برد", "Meiste Siege")}</div>
-              <div className="text-base font-black mt-0.5">{topWinsTeam?.team}</div>
+              <div className="text-base font-black mt-0.5">{topWinsTeam?.team ?? "—"}</div>
               <div className="text-xs font-bold text-amber-600 mt-0.5">
-                {topWinsTeam?.wins} {t("پیروزی", "Siege")}
+                {topWinsTeam?.wins ?? "—"} {t("پیروزی", "Siege")}
               </div>
             </div>
 
             <div className="bg-orange-500/10 border border-orange-500/30 rounded-2xl p-3.5 text-center">
               <Flame className="w-6 h-6 text-orange-500 mx-auto mb-1" />
               <div className="text-[11px] text-muted-foreground">{t("بیشترین برد متوالی", "Längste Siegesserie")}</div>
-              <div className="text-base font-black mt-0.5">{topStreakTeam?.team}</div>
+              <div className="text-base font-black mt-0.5">{topStreakTeam?.team ?? "—"}</div>
               <div className="text-xs font-bold text-orange-600 mt-0.5">
-                {topStreakTeam?.maxStreak} {t("برد پشت سر هم", "Siege in Folge")}
+                {topStreakTeam?.maxStreak ?? "—"} {t("برد پشت سر هم", "Siege in Folge")}
               </div>
             </div>
           </div>
@@ -748,6 +865,14 @@ function TimerPage() {
             )}
           </Button>
         )}
+        {shareTestNotice && (
+          <p className="text-xs font-bold text-center text-amber-700 dark:text-amber-300 bg-amber-500/15 border border-amber-500/40 rounded-xl px-3 py-2">
+            {t(
+              "در حالت تست نمی‌شود نتایج را در رختکن به اشتراک گذاشت — اول حالت تست را خاموش کن.",
+              "Im Testmodus können keine Ergebnisse in der Teamkabine geteilt werden – schalte zuerst den Testmodus aus.",
+            )}
+          </p>
+        )}
 
         <div className="flex flex-col gap-2">
           <Button
@@ -765,6 +890,15 @@ function TimerPage() {
                 variant="outline"
                 className="flex-1 h-11 text-destructive hover:text-destructive gap-1.5"
                 onClick={() => {
+                  if (
+                    !window.confirm(
+                      t(
+                        "روز جدید شروع شود؟ تاریخچه و گل‌های امروز پاک می‌شود.",
+                        "Neuen Spieltag starten? Verlauf und Tore von heute werden gelöscht.",
+                      ),
+                    )
+                  )
+                    return;
                   runOp({ op: "newDay" });
                   setView("setup");
                 }}
@@ -772,13 +906,24 @@ function TimerPage() {
                 <RefreshCw className="w-4 h-4" />
                 {t("شروع روز جدید", "Neuen Spieltag starten")}
               </Button>
-              {timers.length > 1 && (
+              {timers.length > 1 && isAdmin && (
                 <Button
                   variant="outline"
                   size="icon"
                   className="h-11 w-11 text-destructive"
                   title={t("حذف این تایمر", "Diesen Timer löschen")}
                   onClick={() => {
+                    // Only an admin may delete a timer (server enforces it
+                    // too); confirm first — every goal and result goes with it.
+                    if (
+                      !window.confirm(
+                        t(
+                          "این تایمر و همه گل‌ها و نتایج آن حذف شود؟ این کار برگشت ندارد.",
+                          "Diesen Timer mit allen Toren und Ergebnissen löschen? Das kann nicht rückgängig gemacht werden.",
+                        ),
+                      )
+                    )
+                      return;
                     cmd.mutate({ kind: "delete", id: activeTimer.id });
                     setSelectedTimerId(null);
                   }}
@@ -878,6 +1023,9 @@ function TimerPage() {
                 state.teams[2] ?? "",
                 state.teams[3] ?? "",
               ]);
+              // These are the real saved team names, not defaults — a later
+              // language switch must not translate them.
+              teamNameEditedRef.current = [true, true];
               setView("setup");
             }}
             className="gap-1 px-2"
@@ -975,9 +1123,18 @@ function TimerPage() {
                 unlockAudio();
                 // At 00:00 one tap resets to the match duration and starts at once.
                 if (remMs === 0 && !isRunning) {
+                  // Warm up the torch permission now, while the user is
+                  // tapping — not at 00:00 mid-game.
+                  warmUpTorch();
+                  // A restart starts a new game: the previous game's goals
+                  // and winner pick must not carry over (the server also
+                  // clears goals on restart).
+                  setGuestGoals({});
+                  setWinnerTeam("");
                   runOp({ op: "restart" });
                   return;
                 }
+                if (!isRunning) warmUpTorch();
                 runOp({ op: isRunning ? "pause" : "start" });
               }}
             >
@@ -1041,38 +1198,49 @@ function TimerPage() {
             </div>
             {/* Team A — Draw — Team B in one row. The base Button class is
                 whitespace-nowrap, so names get whitespace-normal + wrapping
-                here; a long team name must never clip to a single letter. */}
+                here; a long team name must never clip to a single letter.
+                Tapping a team picks ONLY the goal team; the winner is
+                picked only with the separate 🏆 button underneath it. */}
             <div className="grid grid-cols-[1fr_auto_1fr] gap-2 items-stretch">
               {[state.teamA, state.teamB].map((team, idx) => {
                 const selected = (goalTeam || state.teamA) === team;
                 const isWinner = winnerTeam === team;
-                const btn = (
-                  <Button
-                    key={team}
-                    className={`min-h-14 h-auto py-2.5 px-2 font-bold text-sm whitespace-normal flex-col gap-1 text-center ${
-                      selected
-                        ? "bg-emerald-600 hover:bg-emerald-700 text-white"
-                        : "bg-background hover:bg-muted"
-                    } ${isWinner ? "ring-2 ring-amber-400" : ""}`}
-                    variant={selected ? "default" : "outline"}
-                    title={team}
-                    onClick={() => {
-                      triggerHapticFeedback();
-                      setGoalTeam(team);
-                      setWinnerTeam(team);
-                    }}
-                  >
-                    <span className="break-words whitespace-normal leading-snug w-full">{team}</span>
-                    {isWinner && (
-                      <span className="shrink-0 text-[11px] font-black bg-amber-400 text-amber-950 px-2 py-0.5 rounded-full">
-                        🏆 {t("برنده", "Gewinner")}
-                      </span>
-                    )}
-                  </Button>
+                const cell = (
+                  <div key={team} className="flex flex-col gap-1.5">
+                    <Button
+                      className={`min-h-14 h-auto py-2.5 px-2 font-bold text-sm whitespace-normal flex-col gap-1 text-center ${
+                        selected
+                          ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                          : "bg-background hover:bg-muted"
+                      } ${isWinner ? "ring-2 ring-amber-400" : ""}`}
+                      variant={selected ? "default" : "outline"}
+                      title={team}
+                      onClick={() => {
+                        triggerHapticFeedback();
+                        setGoalTeam(team);
+                      }}
+                    >
+                      <span className="break-words whitespace-normal leading-snug w-full">{team}</span>
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant={isWinner ? "default" : "outline"}
+                      className={`h-9 font-bold gap-1 text-xs ${
+                        isWinner ? "bg-amber-400 hover:bg-amber-500 text-amber-950 border-amber-400" : ""
+                      }`}
+                      title={t("انتخاب این تیم به‌عنوان برنده", "Dieses Team als Gewinner wählen")}
+                      onClick={() => {
+                        triggerHapticFeedback();
+                        setWinnerTeam(isWinner ? "" : team);
+                      }}
+                    >
+                      🏆 {isWinner ? t("برنده", "Gewinner") : t("برنده؟", "Gewinner?")}
+                    </Button>
+                  </div>
                 );
                 return idx === 0 ? (
                   <div key="row" className="contents">
-                    {btn}
+                    {cell}
                     <Button
                       variant={winnerTeam === DRAW ? "default" : "outline"}
                       disabled={cmd.isPending}
@@ -1087,7 +1255,7 @@ function TimerPage() {
                     </Button>
                   </div>
                 ) : (
-                  btn
+                  cell
                 );
               })}
             </div>
@@ -1189,7 +1357,7 @@ function TimerPage() {
                     >
                       {g.name.charAt(0)}
                     </span>
-                    <span className="text-xs leading-snug break-words whitespace-normal text-right flex-1 min-w-0">
+                    <span className="text-xs leading-snug break-words whitespace-normal text-start flex-1 min-w-0">
                       {g.name} · {t("مهمان", "Gast")}
                       {(guestGoals[g.id]?.count ?? 0) > 0 ? ` · ${guestGoals[g.id]!.count} ⚽` : ""}
                     </span>
@@ -1208,10 +1376,7 @@ function TimerPage() {
                 onChange={(e) => setGuestName(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && guestName.trim()) {
-                    const id = `guest-${Date.now()}`;
-                    setGuests((prev) => [...prev, { id, name: guestName.trim() }]);
-                    setGoalPlayerId(id);
-                    setGuestName("");
+                    addGuest();
                   }
                 }}
                 placeholder={t("+ افزودن نام جدید", "+ Gast hinzufügen")}
@@ -1224,10 +1389,7 @@ function TimerPage() {
                 className="h-10 shrink-0 gap-1"
                 disabled={!guestName.trim()}
                 onClick={() => {
-                  const id = `guest-${Date.now()}`;
-                  setGuests((prev) => [...prev, { id, name: guestName.trim() }]);
-                  setGoalPlayerId(id);
-                  setGuestName("");
+                  addGuest();
                 }}
               >
                 <UserPlus className="w-4 h-4" />
@@ -1238,9 +1400,11 @@ function TimerPage() {
               <Button
                 size="sm"
                 className="h-12 flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold disabled:opacity-100 disabled:bg-emerald-600/40 disabled:text-white/90"
-                disabled={!goalPlayerId || cmd.isPending}
+                disabled={!goalPlayerId || cmd.isPending || scoring}
                 onClick={() => {
-                  if (!goalPlayerId) return;
+                  // Disabled from this very tap until the mutation settles
+                  // (see `scoring`), so a fast double-tap cannot score twice.
+                  if (!goalPlayerId || scoring) return;
                   triggerHapticFeedback();
                   // Guests are local only: count the goal on this device, never
                   // send it to the server (no real member UUID exists for them).
@@ -1253,8 +1417,11 @@ function TimerPage() {
                         count: (prev[goalPlayerId]?.count ?? 0) + 1,
                       },
                     }));
+                    setScoring(true);
+                    window.setTimeout(() => setScoring(false), 500);
                     return;
                   }
+                  setScoring(true);
                   runOp({
                     op: "goal",
                     goal: { userId: goalPlayerId, team: goalTeam || state.teamA },
@@ -1299,7 +1466,12 @@ function TimerPage() {
               <Button
                 size="lg"
                 className="h-12 flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
-                disabled={cmd.isPending}
+                disabled={cmd.isPending || remMs > 0}
+                title={
+                  remMs > 0
+                    ? t("نتیجه فقط بعد از سوت پایان (۰۰:۰۰) ثبت می‌شود.", "Das Ergebnis kann erst nach dem Abpfiff (00:00) gespeichert werden.")
+                    : undefined
+                }
                 onClick={() => {
                   const winner =
                     winnerTeam ||
@@ -1310,6 +1482,14 @@ function TimerPage() {
                 {t("ثبت نتیجه و چرخش تیم‌ها", "Ergebnis speichern & rotieren")}
               </Button>
             </div>
+            {remMs > 0 && (
+              <p className="text-[11px] text-center text-amber-700 dark:text-amber-300">
+                {t(
+                  "نتیجه فقط بعد از سوت پایان (۰۰:۰۰) ثبت می‌شود — وسط بازی نمی‌شود نتیجه را ثبت کرد.",
+                  "Das Ergebnis kann erst nach dem Abpfiff (00:00) gespeichert werden – nicht mitten im Spiel.",
+                )}
+              </p>
+            )}
           </div>
         </>
       ) : (
@@ -1342,7 +1522,8 @@ function TimerPage() {
                   key={g.id}
                   className="text-xs bg-amber-500/10 text-amber-700 dark:text-amber-400 font-bold px-2.5 py-1 rounded-full"
                 >
-                  {g.name}: {guestGoals[g.id]!.count} · {t("مهمان", "Gast")}
+                  {g.name}: {guestGoals[g.id]!.count} · {t("مهمان", "Gast")} ·{" "}
+                  {t("فقط همین گوشی", "Nur auf diesem Gerät")}
                 </span>
               ))}
           </div>

@@ -110,6 +110,11 @@ const berlinParts = (ms: number) => {
   );
   return p as Record<string, string>;
 };
+/** "YYYY-MM-DD" wall-date of an instant in Berlin (TIME_ZONE). */
+export function berlinDateKey(value: string | number): string {
+  const p = berlinParts(new Date(value).getTime());
+  return `${p["year"]}-${p["month"]}-${p["day"]}`;
+}
 /** ISO instant -> "YYYY-MM-DDTHH:mm" wall time in Berlin (for datetime-local inputs). */
 export function isoToBerlinLocal(iso: string) {
   const p = berlinParts(new Date(iso).getTime());

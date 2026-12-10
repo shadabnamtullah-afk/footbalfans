@@ -1,7 +1,9 @@
 import { z } from "zod";
 export const goalSchema = z.object({ userId: z.string().uuid(), team: z.string() });
 export type Goal = z.infer<typeof goalSchema>;
-export type GameRecord = { n: number; teamA: string; teamB: string; winner: string; goals: Goal[] };
+/** A finished game. `testMode` is the mode in effect when the result was
+ * recorded — old records predate the flag and count as real games. */
+export type GameRecord = { n: number; teamA: string; teamB: string; winner: string; goals: Goal[]; testMode?: boolean };
 export type TimerCore = {
   /** Test mode: goals/wins in this timer never count for leaderboard or Futsal Pass. */
   testMode: boolean;
@@ -51,6 +53,26 @@ export function emptyTimer(): TimerState {
     history: [],
     goals: [],
     undo: [],
+  };
+}
+/**
+ * Normalise a stored timer state (old/corrupt rows may miss fields or hold
+ * non-arrays). Used both when reading timers and before applying an op, so a
+ * bad row can never crash the timer page or the leaderboard.
+ */
+export function normalizeTimerState(raw: unknown): TimerState {
+  const base = emptyTimer();
+  const s = (raw ?? {}) as Partial<TimerState>;
+  const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+  return {
+    ...base,
+    ...(s as object),
+    testMode: typeof s.testMode === "boolean" ? s.testMode : base.testMode,
+    teams: arr<string>(s.teams),
+    queue: arr<string>(s.queue),
+    history: arr<GameRecord>(s.history),
+    goals: arr<Goal>(s.goals),
+    undo: arr<TimerCore>(s.undo),
   };
 }
 export function remainingAt(s: TimerCore, now: number) {
@@ -115,7 +137,8 @@ export function applyOp(prev: TimerState, op: TimerOp, now: number): TimerState 
       return { ...s, running: false, endsAt: null, remainingMs: s.minutes * 60_000 };
     case "restart":
       // One-tap restart at 00:00: full duration and running immediately.
-      return { ...s, running: true, endsAt: now + s.minutes * 60_000, remainingMs: s.minutes * 60_000 };
+      // The previous game's goals must not carry into the new game.
+      return { ...s, running: true, endsAt: now + s.minutes * 60_000, remainingMs: s.minutes * 60_000, goals: [] };
     case "testMode":
       return { ...s, testMode: op.on };
     case "goal":
@@ -124,12 +147,17 @@ export function applyOp(prev: TimerState, op: TimerOp, now: number): TimerState 
     case "result": {
       if (op.winner !== DRAW && op.winner !== s.teamA && op.winner !== s.teamB)
         throw new Error("winner");
+      // A result may only be recorded once the clock has reached 00:00.
+      if (remainingAt(s, now) > 0) throw new Error("notFinished");
       const record: GameRecord = {
         n: s.history.length + 1,
         teamA: s.teamA,
         teamB: s.teamB,
         winner: op.winner,
         goals: s.goals,
+        // Snapshot the mode at record time: switching test mode off before
+        // saving must not turn test goals into real stats.
+        testMode: s.testMode,
       };
       return {
         ...s,
@@ -145,7 +173,16 @@ export function applyOp(prev: TimerState, op: TimerOp, now: number): TimerState 
     case "undo": {
       const last = prev.undo[prev.undo.length - 1];
       if (!last) return s;
-      return { ...structuredClone(last), running: false, endsAt: null, remainingMs: last.running && last.endsAt ? Math.max(0, last.endsAt - now) : last.remainingMs, undo: prev.undo.slice(0, -1) };
+      // If the snapshot was taken while running and its endsAt is already in
+      // the past, restoring 0 would lock the timer at 00:00 — fall back to
+      // the snapshot's saved remainingMs instead.
+      const remainingMs =
+        last.running && last.endsAt
+          ? last.endsAt - now > 0
+            ? last.endsAt - now
+            : last.remainingMs
+          : last.remainingMs;
+      return { ...structuredClone(last), running: false, endsAt: null, remainingMs, undo: prev.undo.slice(0, -1) };
     }
     case "newDay":
       return { ...emptyTimer(), minutes: s.minutes, remainingMs: s.minutes * 60_000 };
@@ -156,6 +193,9 @@ export function teamStats(s: Pick<TimerCore, "teams" | "history">) {
     .map((team) => {
       let wins = 0, draws = 0, losses = 0, streak = 0, maxStreak = 0;
       for (const g of s.history) {
+        // Records made in test mode never count, even if test mode was
+        // switched off afterwards (the record carries its own flag).
+        if (g.testMode) continue;
         if (g.teamA !== team && g.teamB !== team) continue;
         if (g.winner === team) {
           wins++;
@@ -173,7 +213,8 @@ export function teamStats(s: Pick<TimerCore, "teams" | "history">) {
 }
 export function topScorers(s: Pick<TimerCore, "history" | "goals">) {
   const counts = new Map<string, number>();
-  for (const g of [...s.history.flatMap((h) => h.goals), ...s.goals])
+  const recorded = s.history.filter((h) => !h.testMode).flatMap((h) => h.goals);
+  for (const g of [...recorded, ...s.goals])
     counts.set(g.userId, (counts.get(g.userId) ?? 0) + 1);
   return [...counts.entries()].map(([userId, goals]) => ({ userId, goals })).sort((a, b) => b.goals - a.goals);
 }
