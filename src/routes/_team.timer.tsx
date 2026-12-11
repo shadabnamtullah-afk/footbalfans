@@ -1,7 +1,8 @@
 // ============================================================
 // تایمر زنده — Push 18: بخش گلزن کاملاً حذف شد؛ نتیجه فقط برد/مساوی
 // است، بعد از ثبت نتیجه تایمر خودش ریست می‌شود و بازی بعد پیشنهاد
-// می‌شود، و عدد گل زیر نام تیم‌ها حذف شد. آیکون‌ها باید با شکل‌شان
+// می‌شود. مرحلهٔ ۲: گل‌شمار مشترک اختیاری (پیش‌فرض خاموش) با
+// توقف خودکار در ۲ گل. آیکون‌ها باید با شکل‌شان
 // فهمیده شوند؛ متن کم است و ردیف آیکون‌ها هرگز به‌هم نمی‌ریزد.
 // Server logic lives in src/lib/team/timer.ts + functions.ts and is
 // untouched — this file only renders it.
@@ -240,6 +241,9 @@ function TimerPage() {
   // نام تایپی کاربر مال خودش است: عوض‌کردن زبان هرگز آن را بازنویسی
   // نمی‌کند — فقط پیش‌فرض‌های دست‌نخورده ترجمه می‌شوند.
   const teamNameEditedRef = useRef([false, false]);
+  // Double-tap guard for goal buttons: one tap = one goal, even if
+  // the finger bounces before the mutation disables the buttons.
+  const scoreTapRef = useRef(0);
 
   useEffect(() => {
     setTeamInputs((current) => {
@@ -354,6 +358,13 @@ function TimerPage() {
     cmd.mutate({ kind: "op", id: activeTimer.id, op });
   };
 
+  const runScore = (side: "A" | "B", delta: 1 | -1) => {
+    const nowTap = Date.now();
+    if (nowTap - scoreTapRef.current < 600) return;
+    scoreTapRef.current = nowTap;
+    runOp({ op: "score", side, delta });
+  };
+
 
   const handleCreateFirstTimer = async () => {
     const name = newTimerName.trim() || t("زمین اصلی", "Hauptplatz");
@@ -428,19 +439,49 @@ function TimerPage() {
   const testMode = !!state.testMode;
   const topWinsTeam = stats[0];
   const topStreakTeam = [...stats].sort((a, b) => b.maxStreak - a.maxStreak)[0];
-  const winnerName = winnerTeam === DRAW ? null : winnerTeam || null;
+  // گل‌شمار مشترک (مرحلهٔ ۲): کلید و عدد گل‌ها در وضعیت سرور است و
+  // روی گوشی همه یکسان دیده می‌شود. خاموش = صفحه خلوت مثل قبل.
+  const goalCounter = !!state.goalCounter;
+  const scoreA = state.scoreA ?? 0;
+  const scoreB = state.scoreB ?? 0;
+  const twoGoalTeam = goalCounter
+    ? scoreA >= 2
+      ? state.teamA
+      : scoreB >= 2
+        ? state.teamB
+        : ""
+    : "";
+  // نتیجه‌ای که عدد گل‌ها نشان می‌دهد: برندهٔ ۲ گله وسط بازی، یا در
+  // ۰۰:۰۰ برنده/مساوی بر اساس عدد. مدیر در ۰۰:۰۰ می‌تواند انتخاب را
+  // عوض کند؛ در ۲ گل انتخاب قفل است (سرور هم همین را اجبار می‌کند).
+  const scoreWinner = !goalCounter
+    ? ""
+    : twoGoalTeam
+      ? twoGoalTeam
+      : remMs === 0
+        ? scoreA > scoreB
+          ? state.teamA
+          : scoreB > scoreA
+            ? state.teamB
+            : DRAW
+        : "";
+  const effectiveWinner = twoGoalTeam || winnerTeam || scoreWinner;
+  const winnerName = effectiveWinner === DRAW ? null : effectiveWinner || null;
   // شیر یا خط، بازی اول مساوی (فقط ۳ تیم): تا مدیر با سکه تعیین نکند
   // کدام تیم بماند، نتیجه ثبت نمی‌شود.
   const firstGameDraw =
-    historyLength === 0 && state.teams.length === 3 && winnerTeam === DRAW;
+    historyLength === 0 && state.teams.length === 3 && effectiveWinner === DRAW;
   const needsCoinToss = firstGameDraw && !coinTossStay;
   // ثبت زودهنگام (گل‌شمار خاموش): بازی شروع شده ولی زمان هنوز تمام
   // نشده — مثلاً یک تیم وسط بازی به ۲ گل رسیده است. مدیر با یک
   // تأییدیه می‌تواند برنده/مساوی را همین حالا ثبت کند. بازیِ شروع‌نشده
-  // (زمان کامل و تایمر خاموش) هرگز قابل ثبت نیست.
+  // (زمان کامل و تایمر خاموش) هرگز قابل ثبت نیست. با گل‌شمار روشن،
+  // ثبت وسط بازی فقط در ۲ گل و بدون تأییدیه است.
   const gameStarted = !!state.running || remMs < state.minutes * 60_000;
   const isEarlyResult = remMs > 0;
-  const canSubmitResult = remMs === 0 || gameStarted;
+  const canSubmitResult = goalCounter
+    ? remMs === 0 || !!twoGoalTeam
+    : remMs === 0 || gameStarted;
 
   // پیام بعد از ثبت نتیجه: برنده می‌ماند و با چه کسی بازی بعد را دارد.
   // فقط وقتی بازی بعدی هنوز شروع نشده نشان داده می‌شود.
@@ -885,6 +926,20 @@ function TimerPage() {
           )}
           {canControl && (
             <Button
+              variant={goalCounter ? "default" : "outline"}
+              size="sm"
+              className="w-full h-10 font-bold gap-1.5"
+              disabled={cmd.isPending}
+              onClick={() => runOp({ op: "goalCounter", on: !goalCounter })}
+              title={t("با گل‌شمار، عدد گل‌ها روی گوشی همه دیده می‌شود و با ۲ گل تایمر خودش می‌ایستد", "Mit Torzähler sehen alle den Spielstand und der Timer stoppt bei 2 Toren")}
+            >
+              <Trophy className="w-4 h-4" />
+              {t("گل‌شمار", "Torzähler")}
+              <span className="text-[11px] font-bold opacity-80">{goalCounter ? t("فعال", "An") : t("خاموش", "Aus")}</span>
+            </Button>
+          )}
+          {canControl && (
+            <Button
               variant="outline"
               size="sm"
               className="w-full h-10 font-bold gap-1.5"
@@ -964,8 +1019,17 @@ function TimerPage() {
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
           {([state.teamA, state.teamB] as const).map((team, idx) => {
             const style = TEAM_STYLE[idx as 0 | 1];
+            const teamScore = idx === 0 ? scoreA : scoreB;
+            const isTwoGoalTeam = !!twoGoalTeam && twoGoalTeam === team;
             const cell = (
-              <div key={team} className="min-w-0 flex flex-col items-center">
+              <div
+                key={team}
+                className={`min-w-0 flex flex-col items-center rounded-2xl px-1 py-1 transition-colors ${
+                  isTwoGoalTeam
+                    ? "bg-amber-400/20 ring-2 ring-amber-400"
+                    : ""
+                }`}
+              >
                 <div className="text-xs text-muted-foreground flex items-center gap-1.5">
                   <span className={`w-2 h-2 shrink-0 rounded-full ${style.dot}`} aria-hidden="true" />
                   {idx === 0 ? t("تیم اول", "Team 1") : t("تیم دوم", "Team 2")}
@@ -977,6 +1041,56 @@ function TimerPage() {
                   {team}
                 </div>
                 <div className={`h-1.5 w-12 rounded-full ${style.bar}`} aria-hidden="true" />
+                {goalCounter && (
+                  <>
+                    <div
+                      className={`mt-2 text-4xl font-black tabular-nums leading-none ${
+                        isTwoGoalTeam ? "text-amber-500" : style.text
+                      }`}
+                      aria-label={`${t("گل", "Tore")} ${team}: ${teamScore}`}
+                    >
+                      {teamScore}
+                    </div>
+                    {canControl && (
+                      <div className="mt-2.5 flex items-center justify-center gap-2" dir="ltr">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          className="h-10 w-10 shrink-0 px-0"
+                          disabled={
+                            cmd.isPending ||
+                            teamScore === 0 ||
+                            (!!twoGoalTeam && !isTwoGoalTeam)
+                          }
+                          onClick={() => runScore(idx === 0 ? "A" : "B", -1)}
+                          aria-label={t("کم کردن گل", "Tor abziehen")}
+                          title={t("کم کردن گل", "Tor abziehen")}
+                        >
+                          <Minus className="w-5 h-5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          className={`h-12 w-12 shrink-0 px-0 text-white ${style.button}`}
+                          disabled={
+                            cmd.isPending ||
+                            teamScore >= 2 ||
+                            !!twoGoalTeam ||
+                            !gameStarted
+                          }
+                          onClick={() => runScore(idx === 0 ? "A" : "B", 1)}
+                          aria-label={t("ثبت گل", "Tor eintragen")}
+                          title={
+                            !gameStarted
+                              ? t("اول بازی را شروع کن.", "Starte zuerst das Spiel.")
+                              : t("ثبت گل", "Tor eintragen")
+                          }
+                        >
+                          <Plus className="w-6 h-6" />
+                        </Button>
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
             );
             // نشان VS دقیقاً وسط دو ستون تیم می‌نشیند.
@@ -1079,7 +1193,12 @@ function TimerPage() {
               size="lg"
               className="flex-1 min-w-0 h-14 text-lg font-bold gap-2"
               variant={isRunning ? "secondary" : "default"}
-              disabled={cmd.isPending}
+              disabled={cmd.isPending || (!!twoGoalTeam && remMs > 0)}
+              title={
+                twoGoalTeam && remMs > 0
+                  ? t("بازی با ۲ گل تمام شده است؛ نتیجه را ثبت کن یا گل را اصلاح کن.", "Spiel durch 2 Tore beendet; Ergebnis speichern oder Tor korrigieren.")
+                  : undefined
+              }
               onClick={() => {
                 triggerHapticFeedback();
                 unlockAudio();
@@ -1097,7 +1216,13 @@ function TimerPage() {
             >
               {isRunning ? <Pause className="w-5 h-5 shrink-0" /> : <Play className="w-5 h-5 shrink-0" />}
               <span className="truncate">
-                {isRunning ? t("توقف", "Pause") : remMs === 0 ? t("شروع دوباره", "Neu starten") : t("شروع", "Start")}
+                {isRunning
+                  ? t("توقف", "Pause")
+                  : twoGoalTeam && remMs > 0
+                    ? t("پایان با ۲ گل", "Ende: 2 Tore")
+                    : remMs === 0
+                      ? t("شروع دوباره", "Neu starten")
+                      : t("شروع", "Start")}
               </span>
             </Button>
 
@@ -1158,7 +1283,7 @@ function TimerPage() {
                 همیشه هم‌تراز می‌مانند و از کادر بیرون نمی‌زنند. */}
             <div className="grid min-w-0 w-full grid-cols-3 gap-1.5 sm:gap-2 items-stretch">
               {([state.teamA, state.teamB] as const).map((team, idx) => {
-                const isWinner = winnerTeam === team;
+                const isWinner = effectiveWinner === team;
                 const teamBtn = (
                   <Button
                     key={team}
@@ -1168,6 +1293,7 @@ function TimerPage() {
                       isWinner ? "bg-amber-400 hover:bg-amber-500 text-amber-950 border-amber-400" : ""
                     }`}
                     aria-pressed={isWinner}
+                    disabled={!!twoGoalTeam && !isWinner}
                     onClick={() => {
                       triggerHapticFeedback();
                       setWinnerTeam(isWinner ? "" : team);
@@ -1182,14 +1308,15 @@ function TimerPage() {
                     {teamBtn}
                     <Button
                       type="button"
-                      variant={winnerTeam === DRAW ? "default" : "outline"}
+                      variant={effectiveWinner === DRAW ? "default" : "outline"}
                       className={`min-h-14 h-full min-w-0 px-1.5 font-bold gap-1 text-[11px] sm:text-xs whitespace-normal leading-tight text-center ${
-                        winnerTeam === DRAW ? "bg-amber-400 hover:bg-amber-500 text-amber-950 border-amber-400" : ""
+                        effectiveWinner === DRAW ? "bg-amber-400 hover:bg-amber-500 text-amber-950 border-amber-400" : ""
                       }`}
-                      aria-pressed={winnerTeam === DRAW}
+                      aria-pressed={effectiveWinner === DRAW}
+                      disabled={!!twoGoalTeam}
                       onClick={() => {
                         triggerHapticFeedback();
-                        setWinnerTeam(winnerTeam === DRAW ? "" : DRAW);
+                        setWinnerTeam(effectiveWinner === DRAW ? "" : DRAW);
                       }}
                     >
                       <Scale className="w-4 h-4 shrink-0" />
@@ -1203,7 +1330,7 @@ function TimerPage() {
             </div>
             {canSubmitResult && (
               <p className="text-[11px] text-muted-foreground text-center">
-                {winnerTeam === DRAW
+                {effectiveWinner === DRAW
                   ? t("مساوی انتخاب شده است.", "Unentschieden ausgewählt.")
                   : winnerName
                     ? `${t("برنده:", "Gewinner:")} ${winnerName}`
@@ -1236,21 +1363,23 @@ function TimerPage() {
             <Button
               size="lg"
               className="h-12 w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold gap-2"
-              disabled={cmd.isPending || !canSubmitResult || needsCoinToss || !winnerTeam}
+              disabled={cmd.isPending || !canSubmitResult || needsCoinToss || !effectiveWinner}
               title={
                 needsCoinToss
                   ? t("اول با شیر یا خط تعیین کن کدام تیم بماند.", "Bestimme zuerst per Münzwurf, welches Team bleibt.")
                   : !canSubmitResult
                     ? t("اول بازی را شروع کن؛ نتیجه وسط بازی یا در ۰۰:۰۰ ثبت می‌شود.", "Starte zuerst das Spiel; das Ergebnis kann während des Spiels oder bei 00:00 gespeichert werden.")
-                    : !winnerTeam
+                    : !effectiveWinner
                       ? t("اول برنده یا مساوی را انتخاب کن.", "Wähle zuerst Gewinner oder Unentschieden.")
                       : undefined
               }
               onClick={() => {
-                // ثبت وسط بازی یک تأییدیه می‌خواهد تا دست اشتباهی
-                // بازی را نبندد.
+                // ثبت وسط بازی با گل‌شمار خاموش یک تأییدیه می‌خواهد
+                // تا دست اشتباهی بازی را نبندد. با گل‌شمار روشن،
+                // پایان با ۲ گل خودش مشخص است و تأییدیه لازم نیست.
                 if (
                   isEarlyResult &&
+                  !goalCounter &&
                   !window.confirm(
                     t(
                       "زمان بازی هنوز تمام نشده است. بازی همین حالا تمام شود و نتیجه ثبت شود؟",
@@ -1261,9 +1390,9 @@ function TimerPage() {
                   return;
                 runOp({
                   op: "result",
-                  winner: winnerTeam,
+                  winner: effectiveWinner,
                   ...(firstGameDraw && coinTossStay ? { stays: coinTossStay } : {}),
-                  ...(isEarlyResult ? { earlyWin: true } : {}),
+                  ...(isEarlyResult && !goalCounter ? { earlyWin: true } : {}),
                 });
               }}
             >

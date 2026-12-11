@@ -3,7 +3,17 @@ export const goalSchema = z.object({ userId: z.string().uuid(), team: z.string()
 export type Goal = z.infer<typeof goalSchema>;
 /** A finished game. `testMode` is the mode in effect when the result was
  * recorded — old records predate the flag and count as real games. */
-export type GameRecord = { n: number; teamA: string; teamB: string; winner: string; goals: Goal[]; testMode?: boolean };
+export type GameRecord = {
+  n: number;
+  teamA: string;
+  teamB: string;
+  winner: string;
+  goals: Goal[];
+  testMode?: boolean;
+  /** Team score at save time when the goal counter was on. */
+  scoreA?: number;
+  scoreB?: number;
+};
 export type TimerCore = {
   /** Test mode: goals/wins in this timer never count for leaderboard or Futsal Pass. */
   testMode: boolean;
@@ -18,6 +28,12 @@ export type TimerCore = {
   remainingMs: number;
   history: GameRecord[];
   goals: Goal[];
+  /** Shared goal counter (step 2): switch + team scores live in the
+   * server state, so every admin and player sees the same numbers.
+   * Separate from `goals` (old goal-scorer records). */
+  goalCounter: boolean;
+  scoreA: number;
+  scoreB: number;
 };
 export type TimerState = TimerCore & { undo: TimerCore[] };
 export const DRAW = "DRAW";
@@ -32,6 +48,12 @@ export const timerOpSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("resetClock") }),
   z.object({ op: z.literal("restart") }),
   z.object({ op: z.literal("testMode"), on: z.boolean() }),
+  z.object({ op: z.literal("goalCounter"), on: z.boolean() }),
+  z.object({
+    op: z.literal("score"),
+    side: z.enum(["A", "B"]),
+    delta: z.union([z.literal(1), z.literal(-1)]),
+  }),
   z.object({
     op: z.literal("result"),
     winner: z.string(),
@@ -59,6 +81,9 @@ export function emptyTimer(): TimerState {
     testMode: false,
     history: [],
     goals: [],
+    goalCounter: false,
+    scoreA: 0,
+    scoreB: 0,
     undo: [],
   };
 }
@@ -71,15 +96,26 @@ export function normalizeTimerState(raw: unknown): TimerState {
   const base = emptyTimer();
   const s = (raw ?? {}) as Partial<TimerState>;
   const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+  const score = (v: unknown) =>
+    typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.min(2, Math.trunc(v))) : 0;
+  const { undo: _baseUndo, ...baseCore } = base;
+  const coreFields = (c: Partial<TimerCore>): TimerCore => ({
+    ...baseCore,
+    ...(c as object),
+    testMode: typeof c.testMode === "boolean" ? c.testMode : base.testMode,
+    teams: arr<string>(c.teams),
+    queue: arr<string>(c.queue),
+    history: arr<GameRecord>(c.history),
+    goals: arr<Goal>(c.goals),
+    goalCounter: typeof c.goalCounter === "boolean" ? c.goalCounter : base.goalCounter,
+    scoreA: score(c.scoreA),
+    scoreB: score(c.scoreB),
+  });
   return {
-    ...base,
-    ...(s as object),
-    testMode: typeof s.testMode === "boolean" ? s.testMode : base.testMode,
-    teams: arr<string>(s.teams),
-    queue: arr<string>(s.queue),
-    history: arr<GameRecord>(s.history),
-    goals: arr<Goal>(s.goals),
-    undo: arr<TimerCore>(s.undo),
+    ...coreFields(s),
+    // Old undo snapshots predate the goal counter — fill their defaults
+    // too, so restoring one can never produce undefined scores.
+    undo: arr<TimerCore>(s.undo).map((u) => coreFields(u ?? {})),
   };
 }
 export function remainingAt(s: TimerCore, now: number) {
@@ -153,6 +189,7 @@ export function applyOp(prev: TimerState, op: TimerOp, now: number): TimerState 
       return {
         ...emptyTimer(),
         testMode: s.testMode,
+        goalCounter: s.goalCounter,
         minutes: op.minutes,
         teams,
         teamA: teams[0]!,
@@ -165,18 +202,77 @@ export function applyOp(prev: TimerState, op: TimerOp, now: number): TimerState 
     }
     case "start":
       if (s.running || !s.teams.length) return s;
+      // A 2-goal finish stays stopped until the score is corrected
+      // below 2 (or the result is saved) — no resuming past the end.
+      if (s.goalCounter && (s.scoreA >= 2 || s.scoreB >= 2)) return s;
       return { ...s, running: true, endsAt: now + remainingAt(s, now) };
     case "pause":
       if (!s.running) return s;
       return { ...s, running: false, remainingMs: remainingAt(s, now), endsAt: null };
     case "resetClock":
-      return { ...s, running: false, endsAt: null, remainingMs: s.minutes * 60_000 };
+      return {
+        ...s,
+        running: false,
+        endsAt: null,
+        remainingMs: s.minutes * 60_000,
+        scoreA: 0,
+        scoreB: 0,
+      };
     case "restart":
       // One-tap restart at 00:00: full duration and running immediately.
       // The previous game's goals must not carry into the new game.
-      return { ...s, running: true, endsAt: now + s.minutes * 60_000, remainingMs: s.minutes * 60_000, goals: [] };
+      return {
+        ...s,
+        running: true,
+        endsAt: now + s.minutes * 60_000,
+        remainingMs: s.minutes * 60_000,
+        goals: [],
+        scoreA: 0,
+        scoreB: 0,
+      };
     case "testMode":
       return { ...s, testMode: op.on };
+    case "goalCounter":
+      // Switching the counter off clears the score, so switching it
+      // back on always starts from 0-0. The clock state is untouched:
+      // if it auto-stopped at 2 goals, the admin can resume manually.
+      return {
+        ...s,
+        goalCounter: op.on,
+        scoreA: op.on ? s.scoreA : 0,
+        scoreB: op.on ? s.scoreB : 0,
+        undo: snapshot(),
+      };
+    case "score": {
+      if (!s.goalCounter) throw new Error("goalCounterOff");
+      if (!s.teams.length) throw new Error("teams");
+      const remaining = remainingAt(s, now);
+      const started =
+        s.running || remaining < s.minutes * 60_000 || s.scoreA + s.scoreB > 0;
+      if (!started) throw new Error("notStarted");
+      // Once a team has 2, the game is over: only correcting that
+      // score back down is allowed, never a goal for the other team.
+      if (op.delta > 0 && (s.scoreA >= 2 || s.scoreB >= 2))
+        throw new Error("gameFinished");
+      const current = op.side === "A" ? s.scoreA : s.scoreB;
+      const nextScore = current + op.delta;
+      if (nextScore < 0 || nextScore > 2) throw new Error("scoreBounds");
+      const scoreA = op.side === "A" ? nextScore : s.scoreA;
+      const scoreB = op.side === "B" ? nextScore : s.scoreB;
+      // Reaching 2 goals stops the clock on the server, so every
+      // phone stops together. Correcting back below 2 leaves the
+      // clock paused; the admin resumes it with Start.
+      const twoGoals = scoreA >= 2 || scoreB >= 2;
+      return {
+        ...s,
+        scoreA,
+        scoreB,
+        running: twoGoals ? false : s.running,
+        endsAt: twoGoals ? null : s.endsAt,
+        remainingMs: twoGoals ? remaining : s.remainingMs,
+        undo: snapshot(),
+      };
+    }
     case "goal":
       if (op.goal.team !== s.teamA && op.goal.team !== s.teamB) throw new Error("team");
       return { ...s, goals: [...s.goals, op.goal], undo: snapshot() };
@@ -192,7 +288,19 @@ export function applyOp(prev: TimerState, op: TimerOp, now: number): TimerState 
       // has actually started — never for a game still at full time.
       const remaining = remainingAt(s, now);
       const started = s.running || remaining < s.minutes * 60_000;
-      if (remaining > 0 && !(op.earlyWin && started)) throw new Error("notFinished");
+      if (s.goalCounter) {
+        // With the counter on, a mid-game result exists only at
+        // 2 goals and the winner must be that team — the counter,
+        // not an early-win confirmation, decides. At 00:00 the
+        // score preselects the winner/draw in the UI, but the admin
+        // may still adjust the selection before saving.
+        const twoGoalWinner =
+          s.scoreA >= 2 ? s.teamA : s.scoreB >= 2 ? s.teamB : null;
+        if (remaining > 0 && op.winner !== twoGoalWinner)
+          throw new Error("notFinished");
+      } else if (remaining > 0 && !(op.earlyWin && started)) {
+        throw new Error("notFinished");
+      }
       const record: GameRecord = {
         n: s.history.length + 1,
         teamA: s.teamA,
@@ -202,12 +310,15 @@ export function applyOp(prev: TimerState, op: TimerOp, now: number): TimerState 
         // Snapshot the mode at record time: switching test mode off before
         // saving must not turn test goals into real stats.
         testMode: s.testMode,
+        ...(s.goalCounter ? { scoreA: s.scoreA, scoreB: s.scoreB } : {}),
       };
       return {
         ...s,
         ...rotate(s, op.winner, op.stays),
         history: [...s.history, record],
         goals: [],
+        scoreA: 0,
+        scoreB: 0,
         running: false,
         endsAt: null,
         remainingMs: s.minutes * 60_000,
