@@ -14,6 +14,12 @@ export type GameRecord = {
   scoreA?: number;
   scoreB?: number;
 };
+/** The one reversible action the «برگردان» (undo) button can take back:
+ * a goal +/− or an extra-time addition. A saved result/rotation is
+ * never undoable. */
+export type TimerUndoAction =
+  | { kind: "score"; side: "A" | "B"; delta: 1 | -1 }
+  | { kind: "addTime"; minutes: 1 | 2 };
 export type TimerCore = {
   /** Test mode: goals/wins in this timer never count for leaderboard or Futsal Pass. */
   testMode: boolean;
@@ -34,6 +40,11 @@ export type TimerCore = {
   goalCounter: boolean;
   scoreA: number;
   scoreB: number;
+  /** Extra time added to THIS game only (+1/+2 buttons, step 3).
+   * Reset with the next game; never changes `minutes`. */
+  extraMs: number;
+  /** Last reversible action (goal or extra time), or null. */
+  lastUndo: TimerUndoAction | null;
 };
 export type TimerState = TimerCore & { undo: TimerCore[] };
 export const DRAW = "DRAW";
@@ -62,6 +73,10 @@ export const timerOpSchema = z.discriminatedUnion("op", [
     // team reached 2 goals mid-game) after confirming in the UI.
     earlyWin: z.boolean().optional(),
   }),
+  z.object({
+    op: z.literal("addTime"),
+    minutes: z.union([z.literal(1), z.literal(2)]),
+  }),
   z.object({ op: z.literal("goal"), goal: goalSchema }),
   z.object({ op: z.literal("undo") }),
   z.object({ op: z.literal("newDay") }),
@@ -84,6 +99,8 @@ export function emptyTimer(): TimerState {
     goalCounter: false,
     scoreA: 0,
     scoreB: 0,
+    extraMs: 0,
+    lastUndo: null,
     undo: [],
   };
 }
@@ -92,12 +109,26 @@ export function emptyTimer(): TimerState {
  * non-arrays). Used both when reading timers and before applying an op, so a
  * bad row can never crash the timer page or the leaderboard.
  */
+/** Cap for accumulated extra time in one game. */
+export const MAX_EXTRA_MS = 10 * 60_000;
 export function normalizeTimerState(raw: unknown): TimerState {
   const base = emptyTimer();
   const s = (raw ?? {}) as Partial<TimerState>;
   const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
   const score = (v: unknown) =>
     typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.min(2, Math.trunc(v))) : 0;
+  const extra = (v: unknown) =>
+    typeof v === "number" && Number.isFinite(v)
+      ? Math.max(0, Math.min(MAX_EXTRA_MS, Math.trunc(v)))
+      : 0;
+  const undoAction = (v: unknown): TimerUndoAction | null => {
+    const u = (v ?? {}) as Partial<TimerUndoAction>;
+    if (u.kind === "score" && (u.side === "A" || u.side === "B") && (u.delta === 1 || u.delta === -1))
+      return { kind: "score", side: u.side, delta: u.delta };
+    if (u.kind === "addTime" && (u.minutes === 1 || u.minutes === 2))
+      return { kind: "addTime", minutes: u.minutes };
+    return null;
+  };
   const { undo: _baseUndo, ...baseCore } = base;
   const coreFields = (c: Partial<TimerCore>): TimerCore => ({
     ...baseCore,
@@ -110,19 +141,34 @@ export function normalizeTimerState(raw: unknown): TimerState {
     goalCounter: typeof c.goalCounter === "boolean" ? c.goalCounter : base.goalCounter,
     scoreA: score(c.scoreA),
     scoreB: score(c.scoreB),
+    extraMs: extra(c.extraMs),
+    lastUndo: undoAction(c.lastUndo),
   });
   return {
     ...coreFields(s),
-    // Old undo snapshots predate the goal counter — fill their defaults
-    // too, so restoring one can never produce undefined scores.
-    undo: arr<TimerCore>(s.undo).map((u) => coreFields(u ?? {})),
+    // The old snapshot stack could undo a saved result/rotation; step 3
+    // replaces it with the single lastUndo action, so old snapshots are
+    // dropped instead of restored.
+    undo: [],
   };
 }
 export function remainingAt(s: TimerCore, now: number) {
   if (s.running && s.endsAt) return Math.max(0, s.endsAt - now);
   return Math.max(0, s.remainingMs);
 }
-const core = ({ undo: _u, ...c }: TimerState): TimerCore => structuredClone(c);
+/** Full length of the current game including added extra time. */
+export function totalDurationMs(s: Pick<TimerCore, "minutes" | "extraMs">) {
+  return s.minutes * 60_000 + Math.max(0, s.extraMs ?? 0);
+}
+export type RingPhase = "green" | "amber" | "red";
+/** Progress-ring fill + colour phase: green, amber in the last
+ * minute, red in the last 10 seconds and at a 2-goal finish. */
+export function timerRing(remainingMs: number, totalMs: number, twoGoalEnd: boolean) {
+  const ratio = totalMs > 0 ? Math.max(0, Math.min(1, remainingMs / totalMs)) : 0;
+  const phase: RingPhase =
+    twoGoalEnd || remainingMs <= 10_000 ? "red" : remainingMs <= 60_000 ? "amber" : "green";
+  return { ratio, phase };
+}
 /**
  * Rotation after a finished game — "winner stays on" (برنده می‌ماند).
  *
@@ -181,7 +227,6 @@ export function rotate(s: TimerCore, winner: string, stays?: string): Pick<Timer
 }
 export function applyOp(prev: TimerState, op: TimerOp, now: number): TimerState {
   const s: TimerState = structuredClone(prev);
-  const snapshot = () => [...prev.undo, core(prev)].slice(-20);
   switch (op.op) {
     case "configure": {
       const teams = Array.from(new Set(op.teams));
@@ -197,7 +242,7 @@ export function applyOp(prev: TimerState, op: TimerOp, now: number): TimerState 
         queue: teams.slice(2),
         longer: teams[0]!,
         remainingMs: op.minutes * 60_000,
-        undo: snapshot(),
+        undo: [],
       };
     }
     case "start":
@@ -217,6 +262,8 @@ export function applyOp(prev: TimerState, op: TimerOp, now: number): TimerState 
         remainingMs: s.minutes * 60_000,
         scoreA: 0,
         scoreB: 0,
+        extraMs: 0,
+        lastUndo: null,
       };
     case "restart":
       // One-tap restart at 00:00: full duration and running immediately.
@@ -229,6 +276,8 @@ export function applyOp(prev: TimerState, op: TimerOp, now: number): TimerState 
         goals: [],
         scoreA: 0,
         scoreB: 0,
+        extraMs: 0,
+        lastUndo: null,
       };
     case "testMode":
       return { ...s, testMode: op.on };
@@ -241,14 +290,14 @@ export function applyOp(prev: TimerState, op: TimerOp, now: number): TimerState 
         goalCounter: op.on,
         scoreA: op.on ? s.scoreA : 0,
         scoreB: op.on ? s.scoreB : 0,
-        undo: snapshot(),
+        lastUndo: null,
       };
     case "score": {
       if (!s.goalCounter) throw new Error("goalCounterOff");
       if (!s.teams.length) throw new Error("teams");
       const remaining = remainingAt(s, now);
       const started =
-        s.running || remaining < s.minutes * 60_000 || s.scoreA + s.scoreB > 0;
+        s.running || remaining < totalDurationMs(s) || s.scoreA + s.scoreB > 0;
       if (!started) throw new Error("notStarted");
       // Once a team has 2, the game is over: only correcting that
       // score back down is allowed, never a goal for the other team.
@@ -270,12 +319,31 @@ export function applyOp(prev: TimerState, op: TimerOp, now: number): TimerState 
         running: twoGoals ? false : s.running,
         endsAt: twoGoals ? null : s.endsAt,
         remainingMs: twoGoals ? remaining : s.remainingMs,
-        undo: snapshot(),
+        lastUndo: { kind: "score", side: op.side, delta: op.delta },
+      };
+    }
+    case "addTime": {
+      if (!s.teams.length) throw new Error("teams");
+      const remaining = remainingAt(s, now);
+      const started =
+        s.running || remaining < totalDurationMs(s) || s.scoreA + s.scoreB > 0;
+      if (!started) throw new Error("notStarted");
+      if (remaining <= 0) throw new Error("gameFinished");
+      if (s.goalCounter && (s.scoreA >= 2 || s.scoreB >= 2))
+        throw new Error("gameFinished");
+      const addMs = op.minutes * 60_000;
+      if ((s.extraMs ?? 0) + addMs > MAX_EXTRA_MS) throw new Error("extraTimeCap");
+      return {
+        ...s,
+        extraMs: (s.extraMs ?? 0) + addMs,
+        endsAt: s.running && s.endsAt ? s.endsAt + addMs : s.endsAt,
+        remainingMs: s.running ? s.remainingMs : remaining + addMs,
+        lastUndo: { kind: "addTime", minutes: op.minutes },
       };
     }
     case "goal":
       if (op.goal.team !== s.teamA && op.goal.team !== s.teamB) throw new Error("team");
-      return { ...s, goals: [...s.goals, op.goal], undo: snapshot() };
+      return { ...s, goals: [...s.goals, op.goal], lastUndo: null };
     case "result": {
       if (op.winner !== DRAW && op.winner !== s.teamA && op.winner !== s.teamB)
         throw new Error("winner");
@@ -287,7 +355,7 @@ export function applyOp(prev: TimerState, op: TimerOp, now: number): TimerState 
       // explicitly confirms an early finish (earlyWin) for a game that
       // has actually started — never for a game still at full time.
       const remaining = remainingAt(s, now);
-      const started = s.running || remaining < s.minutes * 60_000;
+      const started = s.running || remaining < totalDurationMs(s);
       if (s.goalCounter) {
         // With the counter on, a mid-game result exists only at
         // 2 goals and the winner must be that team — the counter,
@@ -319,25 +387,46 @@ export function applyOp(prev: TimerState, op: TimerOp, now: number): TimerState 
         goals: [],
         scoreA: 0,
         scoreB: 0,
+        extraMs: 0,
+        lastUndo: null,
         running: false,
         endsAt: null,
         remainingMs: s.minutes * 60_000,
-        undo: snapshot(),
+        undo: [],
       };
     }
     case "undo": {
-      const last = prev.undo[prev.undo.length - 1];
+      // Only the last goal / extra-time action can be taken back —
+      // never a saved result or rotation (those clear lastUndo).
+      const last = s.lastUndo;
       if (!last) return s;
-      // If the snapshot was taken while running and its endsAt is already in
-      // the past, restoring 0 would lock the timer at 00:00 — fall back to
-      // the snapshot's saved remainingMs instead.
-      const remainingMs =
-        last.running && last.endsAt
-          ? last.endsAt - now > 0
-            ? last.endsAt - now
-            : last.remainingMs
-          : last.remainingMs;
-      return { ...structuredClone(last), running: false, endsAt: null, remainingMs, undo: prev.undo.slice(0, -1) };
+      if (last.kind === "score") {
+        const delta = last.delta === 1 ? -1 : 1;
+        const current = last.side === "A" ? s.scoreA : s.scoreB;
+        const nextScore = current + delta;
+        if (nextScore < 0 || nextScore > 2) return { ...s, lastUndo: null };
+        const scoreA = last.side === "A" ? nextScore : s.scoreA;
+        const scoreB = last.side === "B" ? nextScore : s.scoreB;
+        const twoGoals = scoreA >= 2 || scoreB >= 2;
+        return {
+          ...s,
+          scoreA,
+          scoreB,
+          running: twoGoals ? false : s.running,
+          endsAt: twoGoals ? null : s.endsAt,
+          remainingMs: twoGoals ? remainingAt(s, now) : s.remainingMs,
+          lastUndo: null,
+        };
+      }
+      const addMs = last.minutes * 60_000;
+      const remaining = Math.max(0, remainingAt(s, now) - addMs);
+      return {
+        ...s,
+        extraMs: Math.max(0, (s.extraMs ?? 0) - addMs),
+        endsAt: s.running ? now + remaining : s.endsAt,
+        remainingMs: remaining,
+        lastUndo: null,
+      };
     }
     case "newDay":
       return { ...emptyTimer(), minutes: s.minutes, remainingMs: s.minutes * 60_000 };
