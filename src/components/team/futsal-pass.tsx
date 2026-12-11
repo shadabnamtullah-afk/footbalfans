@@ -45,15 +45,6 @@ const SKILL_LABEL: Record<StrengthKey, [string, string]> = {
   speed: ["سرعت", "Schnelligkeit"],
   stamina: ["استقامت", "Ausdauer"],
 };
-const SKILL_EN: Record<StrengthKey, string> = {
-  teamwork: "Teamwork",
-  shooting: "Shooting",
-  passing: "Passing",
-  dribbling: "Dribbling",
-  defense: "Defense",
-  speed: "Speed",
-  stamina: "Stamina",
-};
 const POSITION_LABEL: Record<FutsalPosition, [string, string]> = {
   goalkeeper: ["دروازه‌بان", "Torwart"],
   defender: ["مدافع", "Verteidiger"],
@@ -175,10 +166,10 @@ export function FutsalPassCard({ playerId }: { playerId: string }) {
             </div>
 
             <div className="futsal-pass-grid">
-              <StatCard color="#38BDF8" en="Goals" label={t("گل‌ها", "Tore")} value={fa(data.goals)} />
-              <StatCard color="#34D399" en="Matches" label={t("بازی‌ها", "Spiele")} value={fa(data.matches)} />
-              <StatCard color="#A78BFA" en="Goals/Match" label={t("میانگین گل", "Tore pro Spiel")} value={data.goalsPerMatch} dir="ltr" />
-              <StatCard color="#FB923C" en="Preferred Foot" label={t("پای تخصصی", "Starker Fuß")} value={footLabel(data.player.preferred_foot, t)} />
+              <StatCard color="#38BDF8" label={t("گل‌ها", "Tore")} value={fa(data.goals)} />
+              <StatCard color="#34D399" label={t("بازی‌ها", "Spiele")} value={fa(data.matches)} />
+              <StatCard color="#A78BFA" label={t("میانگین گل", "Tore pro Spiel")} value={data.goalsPerMatch} dir="ltr" />
+              <StatCard color="#FB923C" label={t("پای تخصصی", "Starker Fuß")} value={footLabel(data.player.preferred_foot, t)} />
             </div>
 
             <div className="futsal-pass-skills">
@@ -186,7 +177,7 @@ export function FutsalPassCard({ playerId }: { playerId: string }) {
                 <div className="futsal-pass-skill" key={e.skill}>
                   <div className="futsal-pass-skill-top">
                     <span>
-                      <span dir="ltr">{SKILL_EN[e.skill]}</span> / {skillLabel(e.skill, t)}
+                      {skillLabel(e.skill, t)}
                     </span>
                     <span className="futsal-pass-skill-pct" style={{ color: STRENGTH_COLORS[e.skill] }}>
                       +{fa(skillPct(e.count))}%
@@ -236,7 +227,6 @@ export function FutsalPassCard({ playerId }: { playerId: string }) {
             {data.form.results.length > 0 && (
               <div className="futsal-pass-form">
                 <div className="futsal-pass-form-title">
-                  <span dir="ltr">LAST 5 MATCHES</span>
                   <span>{t("۵ بازی اخیر", "Letzte 5 Spiele")}</span>
                 </div>
                 <div className="futsal-pass-badges" dir="ltr">
@@ -277,7 +267,7 @@ export function FutsalPassCard({ playerId }: { playerId: string }) {
             {isOwner && (
               <button type="button" className="futsal-pass-edit" onClick={() => setEditOpen(true)}>
                 <Pencil size={16} />
-                <span dir="ltr">Edit Pass</span> / {t("ویرایش کارت", "Pass bearbeiten")}
+                {t("ویرایش کارت", "Pass bearbeiten")}
               </button>
             )}
           </div>
@@ -302,13 +292,11 @@ export function FutsalPassCard({ playerId }: { playerId: string }) {
 
 function StatCard({
   color,
-  en,
   label,
   value,
   dir,
 }: {
   color: string;
-  en: string;
   label: string;
   value: string;
   dir?: "ltr";
@@ -318,9 +306,6 @@ function StatCard({
       <strong style={{ color }} dir={dir}>
         {value}
       </strong>
-      <span className="futsal-pass-stat-en" dir="ltr">
-        {en}
-      </span>
       <span>{label}</span>
     </div>
   );
@@ -347,18 +332,20 @@ function PortraitColumn({
   useEffect(() => {
     if (typeof window === "undefined" || typeof DeviceOrientationEvent === "undefined") return;
     setGyroAvailable(true);
+    if (!gyroOn) return;
     const handler = (e: DeviceOrientationEvent) => {
       if (e.gamma == null || e.beta == null) return;
+      // Clamped so the portrait never tilts out of its column/frame.
       setTilt({
-        rx: Math.max(-10, Math.min(10, (e.beta - 45) / 4)),
-        ry: Math.max(-12, Math.min(12, e.gamma / 4)),
-        sx: 50 + e.gamma,
-        sy: 50 + (e.beta - 45),
+        rx: Math.max(-6, Math.min(6, (e.beta - 45) / 6)),
+        ry: Math.max(-8, Math.min(8, e.gamma / 6)),
+        sx: Math.max(0, Math.min(100, 50 + e.gamma)),
+        sy: Math.max(0, Math.min(100, 50 + (e.beta - 45))),
       });
     };
     window.addEventListener("deviceorientation", handler);
     return () => window.removeEventListener("deviceorientation", handler);
-  }, []);
+  }, [gyroOn]);
 
   function onPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
     const el = ref.current;
@@ -366,7 +353,7 @@ function PortraitColumn({
     const r = el.getBoundingClientRect();
     const px = (e.clientX - r.left) / r.width;
     const py = (e.clientY - r.top) / r.height;
-    setTilt({ rx: (0.5 - py) * 14, ry: (px - 0.5) * 16, sx: px * 100, sy: py * 100 });
+    setTilt({ rx: (0.5 - py) * 10, ry: (px - 0.5) * 12, sx: px * 100, sy: py * 100 });
   }
   function resetTilt() {
     setTilt({ rx: 0, ry: 0, sx: 50, sy: 50 });
@@ -435,7 +422,10 @@ function PortraitColumn({
 
 // Client-side image pipeline: resize/compress on <canvas> (max 600x800, q 0.82).
 // Optional background removal is dynamically imported inside this handler only.
-async function compressImage(file: File, removeBg: boolean): Promise<{ blob: Blob; ext: string }> {
+async function compressImage(
+  file: File,
+  removeBg: boolean,
+): Promise<{ blob: Blob; ext: string; bgFailed: boolean }> {
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, 600 / bitmap.width, 800 / bitmap.height);
   const w = Math.max(1, Math.round(bitmap.width * scale));
@@ -451,7 +441,7 @@ async function compressImage(file: File, removeBg: boolean): Promise<{ blob: Blo
     canvas.toBlob(resolve, "image/jpeg", 0.82),
   );
   if (!compressed) throw new Error("compress");
-  if (!removeBg) return { blob: compressed, ext: "jpg" };
+  if (!removeBg) return { blob: compressed, ext: "jpg", bgFailed: false };
   try {
     const cutout = await Promise.race([
       (async () => {
@@ -459,12 +449,12 @@ async function compressImage(file: File, removeBg: boolean): Promise<{ blob: Blo
         return (await removeBackground(compressed)) as Blob;
       })(),
       new Promise<never>((_resolve, reject) =>
-        setTimeout(() => reject(new Error("bg-timeout")), 30_000),
+        setTimeout(() => reject(new Error("bg-timeout")), 60_000),
       ),
     ]);
-    return { blob: cutout, ext: "png" };
+    return { blob: cutout, ext: "png", bgFailed: false };
   } catch {
-    return { blob: compressed, ext: "jpg" }; // Fallback: standard compressed photo.
+    return { blob: compressed, ext: "jpg", bgFailed: true }; // Caller shows a visible notice.
   }
 }
 
@@ -484,10 +474,11 @@ function EditPassDrawer({
   const [position, setPosition] = useState<FutsalPosition>(data.player.futsal_position);
   const [foot, setFoot] = useState<PreferredFoot>(data.player.preferred_foot);
   const [strengths, setStrengths] = useState<StrengthKey[]>(data.player.selected_strengths);
-  const [removeBg, setRemoveBg] = useState(false);
+  const [removeBg, setRemoveBg] = useState(true);
   const [photo, setPhoto] = useState<{ path: string; preview: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const save = useMutation({
     mutationFn: () =>
@@ -525,8 +516,9 @@ function EditPassDrawer({
     }
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
-      const { blob, ext } = await compressImage(file, removeBg);
+      const { blob, ext, bgFailed } = await compressImage(file, removeBg);
       const type = (ext === "png" ? "image/png" : "image/jpeg") as "image/jpeg" | "image/png";
       const upload = await getPassUploadUrl({ data: { type, size: blob.size } });
       const res = await fetch(upload.url, {
@@ -536,6 +528,14 @@ function EditPassDrawer({
       });
       if (!res.ok) throw new Error(t("عکس بارگذاری نشد.", "Das Foto konnte nicht hochgeladen werden."));
       setPhoto({ path: upload.path, preview: URL.createObjectURL(blob) });
+      if (bgFailed) {
+        setNotice(
+          t(
+            "حذف پس‌زمینه انجام نشد؛ عکس معمولی انتخاب شد. می‌توانی دوباره تلاش کنی یا همین را ذخیره کنی.",
+            "Hintergrund konnte nicht entfernt werden; das normale Foto wurde ausgewählt. Du kannst es erneut versuchen oder so speichern.",
+          ),
+        );
+      }
     } catch (e) {
       setError(e instanceof Error ? e : new Error(t("بارگذاری انجام نشد.", "Der Upload ist fehlgeschlagen.")));
     } finally {
@@ -569,8 +569,8 @@ function EditPassDrawer({
         </label>
         <p className="futsal-pass-hint">
           {t(
-            "عکس به ۶۰۰×۸۰۰ فشرده می‌شود. اگر حذف پس‌زمینه نشد، عکس معمولی ذخیره می‌شود.",
-            "Das Foto wird auf 600×800 komprimiert. Klappt das Freistellen nicht, wird das normale Foto gespeichert.",
+            "حذف پس‌زمینه به‌صورت پیش‌فرض روشن است و فقط روی عکس تازه آپلودشده اعمال می‌شود؛ عکس قبلی خودبه‌خود بریده نمی‌شود.",
+            "Hintergrund entfernen ist standardmäßig an und gilt nur für ein neu hochgeladenes Foto; das alte Foto wird nicht automatisch freigestellt.",
           )}
         </p>
 
@@ -625,6 +625,11 @@ function EditPassDrawer({
           </div>
         </div>
 
+        {notice && (
+          <p className="futsal-pass-notice" role="status">
+            {notice}
+          </p>
+        )}
         <ActionError error={error} />
         <div className="futsal-pass-edit-actions">
           <Button variant="outline" onClick={onClose}>
