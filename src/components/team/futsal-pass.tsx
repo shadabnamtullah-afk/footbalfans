@@ -247,17 +247,19 @@ export function FutsalPassCard({ playerId }: { playerId: string }) {
             </div>
 
             <div className="futsal-pass-rating">
-              <strong className="futsal-pass-rating-score" dir="ltr">
-                {fa(data.totalEndorsements)}
-              </strong>
-              <span className="futsal-pass-rating-label">
-                {t("تایید هم‌تیمی‌ها", "Bestätigungen")}
-              </span>
+              <div className="futsal-pass-rating-info">
+                <strong className="futsal-pass-rating-score" dir="ltr">
+                  {fa(data.totalEndorsements)}
+                </strong>
+                <span className="futsal-pass-rating-label">
+                  {t("تاییدها", "Bestätigungen")}
+                </span>
+              </div>
               <div className="futsal-pass-stars" dir="ltr">
                 {[0, 1, 2, 3, 4].map((i) => (
                   <Star
                     key={i}
-                    size={15}
+                    size={12}
                     fill={i < starsFilled ? "#FBBF24" : "none"}
                     color="#FBBF24"
                   />
@@ -604,6 +606,124 @@ async function trimTransparent(blob: Blob): Promise<Blob> {
   }
 }
 
+// Moderate HD composite: the AI model still runs on the phone-confirmed
+// 600x950 (medium) / 480x760 (small fallback) input, but its alpha mask is
+// applied to a somewhat larger copy of the original photo (max 720x1140), so
+// face/clothing detail survives better on Retina displays without the memory
+// and PNG-size cost of the Word doc's 960x1500 + full sharpen-kernel pass.
+// A mild contrast/saturation lift replaces the aggressive sharpening, which
+// tends to add halos and noise around cutout edges. Throws on an empty mask
+// so the caller shows the visible notice instead of saving a blank/full photo.
+async function compositeHdCutout(file: File, maskBlob: Blob): Promise<Blob> {
+  const [bitmap, maskBitmap] = await Promise.all([
+    createImageBitmap(file),
+    createImageBitmap(maskBlob),
+  ]);
+  try {
+    const scale = Math.min(1, 720 / bitmap.width, 1140 / bitmap.height);
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) throw new Error("canvas");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bitmap, 0, 0, width, height);
+
+    const maskCanvas = document.createElement("canvas");
+    maskCanvas.width = width;
+    maskCanvas.height = height;
+    const maskCtx = maskCanvas.getContext("2d", { willReadFrequently: true });
+    if (!maskCtx) throw new Error("canvas");
+    maskCtx.imageSmoothingEnabled = true;
+    maskCtx.imageSmoothingQuality = "high";
+    maskCtx.drawImage(maskBitmap, 0, 0, width, height);
+
+    const src = ctx.getImageData(0, 0, width, height);
+    const mask = maskCtx.getImageData(0, 0, width, height).data;
+    const data = src.data;
+    const contrast = 1.05;
+    const intercept = 128 * (1 - contrast);
+    const saturation = 1.04;
+    for (let i = 0; i < data.length; i += 4) {
+      const alpha = mask[i + 3] ?? 0;
+      data[i + 3] = alpha;
+      if (alpha <= 12) {
+        // Clear colour under transparent pixels to avoid edge halos.
+        data[i] = 0;
+        data[i + 1] = 0;
+        data[i + 2] = 0;
+        continue;
+      }
+      const r = data[i]! * contrast + intercept;
+      const g = data[i + 1]! * contrast + intercept;
+      const b = data[i + 2]! * contrast + intercept;
+      const gray = 0.299 * r + 0.587 * g + 0.114 * b;
+      data[i] = gray + (r - gray) * saturation;
+      data[i + 1] = gray + (g - gray) * saturation;
+      data[i + 2] = gray + (b - gray) * saturation;
+    }
+    ctx.putImageData(src, 0, 0);
+
+    const box = alphaBBox(data, width, height);
+    if (!box) throw new Error("bg-empty");
+    const boxW = box.x1 - box.x0 + 1;
+    const boxH = box.y1 - box.y0 + 1;
+    const padX = Math.round(boxW * 0.03);
+    const padY = Math.round(boxH * 0.03);
+    const sx = Math.max(0, box.x0 - padX);
+    const sy = Math.max(0, box.y0 - padY);
+    const sw = Math.min(width - sx, boxW + padX * 2);
+    const sh = Math.min(height - sy, boxH + padY * 2);
+
+    const out = document.createElement("canvas");
+    out.width = sw;
+    out.height = sh;
+    const outCtx = out.getContext("2d");
+    if (!outCtx) throw new Error("canvas");
+    outCtx.drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh);
+    let blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, "image/png"));
+    if (!blob) throw new Error("compress");
+
+    // Storage/bandwidth guard: an unusually large PNG is redrawn at the
+    // previous 600x950 cap instead of uploading several megabytes.
+    if (blob.size > 3.5 * 1024 * 1024 && (sw > 600 || sh > 950)) {
+      const downScale = Math.min(600 / sw, 950 / sh);
+      const down = document.createElement("canvas");
+      down.width = Math.max(1, Math.round(sw * downScale));
+      down.height = Math.max(1, Math.round(sh * downScale));
+      const downCtx = down.getContext("2d");
+      if (downCtx) {
+        downCtx.imageSmoothingEnabled = true;
+        downCtx.imageSmoothingQuality = "high";
+        downCtx.drawImage(out, 0, 0, down.width, down.height);
+        const smaller = await new Promise<Blob | null>((resolve) =>
+          down.toBlob(resolve, "image/png"),
+        );
+        if (smaller && smaller.size < blob.size) blob = smaller;
+      }
+    }
+    return blob;
+  } finally {
+    bitmap.close();
+    maskBitmap.close();
+  }
+}
+
+// HD composite first; if that step itself fails, keep the already-working
+// plain trimmed cutout rather than losing a successful background removal.
+// An empty mask still throws through trimTransparent -> visible notice.
+async function finalizeCutout(file: File, cutout: Blob): Promise<Blob> {
+  try {
+    return await compositeHdCutout(file, cutout);
+  } catch {
+    return trimTransparent(cutout);
+  }
+}
+
 async function compressImage(file: File, removeBg: boolean): Promise<{ blob: Blob; ext: string; bgFailed: boolean }> {
   const compressed = await resizeToJpeg(file, 600, 950);
   if (!removeBg) return { blob: compressed, ext: "jpg", bgFailed: false };
@@ -611,7 +731,7 @@ async function compressImage(file: File, removeBg: boolean): Promise<{ blob: Blo
   try {
     // Medium model first: it is phone-confirmed working and gives the cleanest edges.
     const cutout = await cutoutWithTimeout(compressed, "medium", undefined, 45_000);
-    return { blob: await trimTransparent(cutout), ext: "png", bgFailed: false };
+    return { blob: await finalizeCutout(file, cutout), ext: "png", bgFailed: false };
   } catch (err) {
     // A timeout does not cancel the running model, so do not start a second
     // model on top of it (memory pressure on iOS). Show the notice instead.
@@ -622,7 +742,7 @@ async function compressImage(file: File, removeBg: boolean): Promise<{ blob: Blo
       // Fallback for weaker phones: small model on CPU with a smaller input.
       const smaller = await resizeToJpeg(file, 480, 760);
       const cutout = await cutoutWithTimeout(smaller, "small", "cpu", 45_000);
-      return { blob: await trimTransparent(cutout), ext: "png", bgFailed: false };
+      return { blob: await finalizeCutout(file, cutout), ext: "png", bgFailed: false };
     } catch {
       return { blob: compressed, ext: "jpg", bgFailed: true }; // Caller shows a visible notice.
     }
