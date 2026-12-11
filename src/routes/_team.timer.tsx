@@ -201,15 +201,16 @@ function TimerPage() {
   const t = useT();
   const { data: teamData } = useSuspenseQuery(teamOptions);
 
-  // --- داده زنده: SSE مسیر اصلی است؛ نظرسنجی فقط پشتیبان است و
-  // وقتی بازی در حال اجراست کاملاً خاموش می‌شود (شمارش معکوس
-  // سمت کاربر از endsAt حساب می‌شود).
+  // --- داده زنده: SSE مسیر اصلی است؛ نظرسنجی پشتیبان است و حتی
+  // هنگام اجرای بازی هم هر ۲.۵ ثانیه چک می‌شود تا گل، وقت اضافه
+  // یا توقف توسط مدیر دیگر روی همه گوشی‌ها دیده شود، حتی اگر
+  // SSE قطع شده باشد. شمارش معکوس سمت کاربر از endsAt حساب می‌شود.
   const timersQuery = useQuery({
     queryKey: ["live-timers"],
     queryFn: () => getTimers(),
-    refetchInterval: (data) =>
-      (data?.timers ?? []).some((x) => x.state?.running) ? false : 3000,
-    refetchOnWindowFocus: false,
+    refetchInterval: (query) =>
+      (query.state.data?.timers ?? []).some((x) => x.state?.running) ? 2500 : 3000,
+    refetchOnWindowFocus: true,
   });
 
   const cmd = useMutation({
@@ -970,7 +971,7 @@ function TimerPage() {
                       )
                     )
                       return;
-                    cmd.mutate({ kind: "delete", id: activeTimer.id });
+                    cmd.mutate({ kind: "deleteSession", id: activeTimer.id });
                     setSelectedTimerId(null);
                   }}
                 >
@@ -1267,9 +1268,9 @@ function TimerPage() {
           نارنجی، ۱۰ ثانیهٔ آخر و پایان با ۲ گل قرمز. دکمه‌های وقت
           اضافه سمت راست حلقه و داخل کادر صفحه‌اند؛ ستون خالی هم‌اندازه
           در سمت چپ، حلقه را دقیقاً وسط نگه می‌دارد و چیدمان نمی‌پرد. */}
-      <div className="flex w-full items-start justify-center gap-2" dir="ltr">
-        <div className="w-16 shrink-0" aria-hidden="true" />
-        <div className="relative h-44 w-44 shrink-0 sm:h-60 sm:w-60">
+      <div className="flex w-full items-start justify-center gap-1.5 sm:gap-2" dir="ltr">
+        <div className="w-[60px] shrink-0 sm:w-[76px]" aria-hidden="true" />
+        <div className="relative h-48 w-48 shrink-0 sm:h-60 sm:w-60">
           <svg
             className="h-full w-full -rotate-90"
             viewBox="0 0 200 200"
@@ -1302,15 +1303,15 @@ function TimerPage() {
               }`}
             />
           </svg>
-          <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+          <div className="absolute inset-0 flex flex-col items-center justify-center px-3 text-center">
             <span
-              className={`flex items-baseline font-black tracking-wide tabular-nums ${
+              className={`flex items-baseline justify-center font-black tracking-tight tabular-nums ${
                 ring.phase === "red" ? "text-red-600 dark:text-red-400" : "text-foreground"
               }`}
               dir="ltr"
             >
-              <span className="text-5xl sm:text-6xl">{formattedTime}</span>
-              <span className="text-xl font-bold text-muted-foreground">
+              <span className="text-4xl sm:text-5xl">{formattedTime}</span>
+              <span className="text-base font-bold text-muted-foreground sm:text-xl">
                 .{String(centis).padStart(2, "0")}
               </span>
             </span>
@@ -1327,7 +1328,7 @@ function TimerPage() {
             </span>
           </div>
         </div>
-        <div className="flex w-16 shrink-0 flex-col gap-2 pt-6 sm:pt-8">
+        <div className="flex w-[60px] shrink-0 flex-col gap-2 pt-6 sm:w-[76px] sm:pt-8">
           {canControl &&
             ([1, 2] as const).map((m) => (
               <Button
@@ -1340,7 +1341,10 @@ function TimerPage() {
                 aria-label={`${t("وقت اضافه", "Extrazeit")} +${m}`}
                 title={t("وقت اضافه برای همین بازی", "Extrazeit nur für dieses Spiel")}
               >
-                <span dir="ltr">+{m}</span>&nbsp;{t("دقیقه", "Min")}
+                <span dir="ltr" className="inline-flex items-center gap-0.5">
+                  <span>+{m}</span>
+                  <span>{t("دقیقه", "Min")}</span>
+                </span>
               </Button>
             ))}
         </div>
@@ -1636,8 +1640,8 @@ function TimerPage() {
                     <span className="font-black text-foreground break-words">{nextTeam}</span>{" "}
                     {t("در انتظار", "wartet")}
                     {state.queue.length > 1 && (
-                      <span className="font-bold text-muted-foreground">
-                        {" "}({state.queue.join(" ← ")})
+                      <span className="font-bold text-muted-foreground" dir="ltr">
+                        {" "}({state.queue.join(" → ")})
                       </span>
                     )}
                   </span>
