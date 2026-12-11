@@ -2238,3 +2238,5 @@
 @media (max-width: 800px) {
   .futsal-pass { margin: -24px -20px 0; }
 }
+
+.futsal-pass-notice { font-size: 13px; line-height: 1.6; color: #92400e; background: #fef3c7; border: 1px solid #f59e0b; border-radius: 12px; padding: 10px 12px; margin: 0; }

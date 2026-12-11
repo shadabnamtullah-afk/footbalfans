@@ -477,7 +477,7 @@ function PortraitColumn({
   );
 }
 
-async function compressImage(file: File, removeBg: boolean): Promise<{ blob: Blob; ext: string }> {
+async function compressImage(file: File, removeBg: boolean): Promise<{ blob: Blob; ext: string; bgFailed: boolean }> {
   const bitmap = await createImageBitmap(file);
   const scale = Math.min(1, 600 / bitmap.width, 950 / bitmap.height);
   const w = Math.max(1, Math.round(bitmap.width * scale));
@@ -494,7 +494,7 @@ async function compressImage(file: File, removeBg: boolean): Promise<{ blob: Blo
     canvas.toBlob(resolve, "image/jpeg", 0.88),
   );
   if (!compressed) throw new Error("compress");
-  if (!removeBg) return { blob: compressed, ext: "jpg" };
+  if (!removeBg) return { blob: compressed, ext: "jpg", bgFailed: false };
 
   try {
     const cutout = await Promise.race([
@@ -509,9 +509,9 @@ async function compressImage(file: File, removeBg: boolean): Promise<{ blob: Blo
         setTimeout(() => reject(new Error("bg-timeout")), 45_000),
       ),
     ]);
-    return { blob: cutout, ext: "png" };
+    return { blob: cutout, ext: "png", bgFailed: false };
   } catch {
-    return { blob: compressed, ext: "jpg" };
+    return { blob: compressed, ext: "jpg", bgFailed: true }; // Caller shows a visible notice.
   }
 }
 
@@ -535,6 +535,7 @@ function EditPassDrawer({
   const [photo, setPhoto] = useState<{ path: string; preview: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     return () => {
@@ -578,8 +579,9 @@ function EditPassDrawer({
     }
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
-      const { blob, ext } = await compressImage(file, removeBg);
+      const { blob, ext, bgFailed } = await compressImage(file, removeBg);
       const type = (ext === "png" ? "image/png" : "image/jpeg") as "image/jpeg" | "image/png";
       const upload = await getPassUploadUrl({ data: { type, size: blob.size } });
       const res = await fetch(upload.url, {
@@ -590,6 +592,14 @@ function EditPassDrawer({
       if (!res.ok) throw new Error(t("عکس بارگذاری نشد.", "Upload fehlgeschlagen."));
       if (photo?.preview) URL.revokeObjectURL(photo.preview);
       setPhoto({ path: upload.path, preview: URL.createObjectURL(blob) });
+      if (bgFailed) {
+        setNotice(
+          t(
+            "حذف پس‌زمینه انجام نشد؛ عکس معمولی انتخاب شد. می‌توانی دوباره تلاش کنی یا همین را ذخیره کنی.",
+            "Hintergrund konnte nicht entfernt werden; das normale Foto wurde ausgewählt. Du kannst es erneut versuchen oder so speichern.",
+          ),
+        );
+      }
     } catch (e) {
       setError(e instanceof Error ? e : new Error(t("بارگذاری انجام نشد.", "Upload fehlgeschlagen.")));
     } finally {
@@ -681,6 +691,11 @@ function EditPassDrawer({
           </div>
         </div>
 
+        {notice && (
+          <p className="futsal-pass-notice" role="status">
+            {notice}
+          </p>
+        )}
         <ActionError error={error} />
         <div className="futsal-pass-edit-actions">
           <Button variant="outline" onClick={onClose}>
