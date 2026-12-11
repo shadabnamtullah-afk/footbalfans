@@ -2577,3 +2577,57 @@ body:has(.futsal-pass) .topbar { display: none; }
 .futsal-pass-form-rows { font-size: 0.60rem; gap: 1px; }
 .futsal-pass-form-empty { font-size: 0.60rem; }
 .futsal-pass-edit { padding: 7px 9px; font-size: 0.68rem; border-radius: 10px; }
+
+/* ===== Mockup v3 balance: figure / hexagon / stats (live 00:09) =====
+   v2.1 overshot: figure ~66% of screen, head at header, right arm ate
+   the D of Dribbling/Defense, hexagon hidden behind the body, rim glow
+   read as a yellow-green sticker outline. Mockup: figure ~62% of the
+   inner screen, hexagon edges VISIBLE beside torso/legs, dark gap to
+   stats, soft interior light, subtle rim.
+   Fix: narrower photo column + gap (45/55, 12px), shorter stage
+   (aspect 0.28, cap 63dvh), figure 92% of stage (~15% smaller than
+   v2.1, head drops below pill level), photo box capped at 104% so it
+   cannot reach the stats labels, hexagon widened past the column
+   (-3% sides) so both edges show beside the body, glow/rim softened.
+   Right-column compact type from v2.1 is kept unchanged. */
+.futsal-pass-hero { grid-template-columns: minmax(0, 45fr) minmax(0, 55fr); gap: 12px; }
+.futsal-pass-portrait-wrap { padding-left: 2px; padding-top: 10px; }
+.futsal-pass-portrait { aspect-ratio: 0.28; max-height: 63dvh; }
+/* Hexagon wider than torso: sides -3% of stage, top 12% (neck),
+   bottom taper 84% (calves); height 72% of stage = ~78% of figure. */
+.futsal-pass-shield { inset: 12% -3% 16% -3%; }
+.futsal-pass-sheen { inset: 12% -3% 16% -3%; }
+.futsal-pass-shield svg {
+  filter:
+    drop-shadow(4px -4px 10px rgba(251, 191, 36, 0.14))
+    drop-shadow(-5px 8px 14px rgba(16, 185, 129, 0.15))
+    drop-shadow(0 12px 20px rgba(0, 0, 0, 0.42));
+}
+/* Softer interior light: gold top, emerald middle, teal bottom. */
+.futsal-pass-glow {
+  inset: 6% -2% 12% -2%;
+  filter: blur(20px);
+  background:
+    radial-gradient(ellipse 62% 30% at 50% 20%, rgba(251,191,36,0.26) 0%, rgba(245,158,11,0.08) 55%, transparent 78%),
+    radial-gradient(ellipse 66% 40% at 50% 54%, rgba(16,185,129,0.16) 0%, rgba(5,150,105,0.05) 58%, transparent 80%),
+    radial-gradient(ellipse 58% 26% at 50% 86%, rgba(45,212,191,0.12) 0%, transparent 76%);
+}
+.futsal-pass-portrait.gold .futsal-pass-glow {
+  background:
+    radial-gradient(ellipse 62% 30% at 50% 20%, rgba(251,191,36,0.32) 0%, rgba(245,158,11,0.10) 55%, transparent 78%),
+    radial-gradient(ellipse 66% 40% at 50% 54%, rgba(16,185,129,0.16) 0%, transparent 80%),
+    radial-gradient(ellipse 58% 26% at 50% 86%, rgba(45,212,191,0.12) 0%, transparent 76%);
+}
+.futsal-pass-photo.cutout {
+  height: 92%;
+  max-width: 104%;
+  margin-bottom: 1%;
+  filter:
+    drop-shadow(-4px 0 12px rgba(251,191,36,0.10))
+    drop-shadow(4px 0 12px rgba(45,212,191,0.09))
+    drop-shadow(0 12px 16px rgba(0,0,0,0.62));
+}
+.futsal-pass-photo:not(.cutout) { height: 86%; width: 96%; }
+.futsal-pass-floor-shadow { bottom: 0.5%; width: 56%; height: 16px; opacity: 0.8; }
+/* Stats always above the photo layer: labels can never be eaten. */
+.futsal-pass-stats { position: relative; z-index: 3; }
