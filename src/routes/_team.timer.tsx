@@ -434,6 +434,13 @@ function TimerPage() {
   const firstGameDraw =
     historyLength === 0 && state.teams.length === 3 && winnerTeam === DRAW;
   const needsCoinToss = firstGameDraw && !coinTossStay;
+  // ثبت زودهنگام (گل‌شمار خاموش): بازی شروع شده ولی زمان هنوز تمام
+  // نشده — مثلاً یک تیم وسط بازی به ۲ گل رسیده است. مدیر با یک
+  // تأییدیه می‌تواند برنده/مساوی را همین حالا ثبت کند. بازیِ شروع‌نشده
+  // (زمان کامل و تایمر خاموش) هرگز قابل ثبت نیست.
+  const gameStarted = !!state.running || remMs < state.minutes * 60_000;
+  const isEarlyResult = remMs > 0;
+  const canSubmitResult = remMs === 0 || gameStarted;
 
   // پیام بعد از ثبت نتیجه: برنده می‌ماند و با چه کسی بازی بعد را دارد.
   // فقط وقتی بازی بعدی هنوز شروع نشده نشان داده می‌شود.
@@ -1135,7 +1142,8 @@ function TimerPage() {
             </Button>
           </div>
 
-          {/* کارت نتیجه — فقط بعد از ۰۰:۰۰ فعال است (سرور هم همین را
+          {/* کارت نتیجه — در ۰۰:۰۰، یا وسط بازیِ شروع‌شده با تأیید مدیر
+              (مثلاً برد با ۲ گل وقتی گل‌شمار خاموش است؛ سرور هم همین را
               اجبار می‌کند). برنده یا مساوی فقط با سه دکمه آیکون‌دار و
               هم‌عرض انتخاب می‌شود؛ بدون گل و بدون عدد. بعد از ثبت،
               سرور تایمر را خودش به مدت کامل ریست می‌کند و بازی بعد
@@ -1193,7 +1201,7 @@ function TimerPage() {
                 );
               })}
             </div>
-            {remMs === 0 && (
+            {canSubmitResult && (
               <p className="text-[11px] text-muted-foreground text-center">
                 {winnerTeam === DRAW
                   ? t("مساوی انتخاب شده است.", "Unentschieden ausgewählt.")
@@ -1204,7 +1212,7 @@ function TimerPage() {
             )}
             {/* شیر یا خط، بازی اول مساوی (فقط ۳ تیم): مدیر با سکه تعیین
                 می‌کند کدام تیم در زمین بماند. */}
-            {remMs === 0 && firstGameDraw && (
+            {canSubmitResult && firstGameDraw && (
               <div className="bg-amber-500/10 border border-amber-500/40 rounded-xl p-2.5 space-y-2">
                 <p className="text-[11px] font-bold text-amber-700 dark:text-amber-300 text-center">
                   🪙 {t("بازی اول مساوی شد — شیر یا خط بیندازید؛ مدیر تعیین می‌کند کدام تیم در زمین بماند.", "Erstes Spiel unentschieden – Münze werfen; der Admin bestimmt, welches Team bleibt.")}
@@ -1228,21 +1236,34 @@ function TimerPage() {
             <Button
               size="lg"
               className="h-12 w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold gap-2"
-              disabled={cmd.isPending || remMs > 0 || needsCoinToss || !winnerTeam}
+              disabled={cmd.isPending || !canSubmitResult || needsCoinToss || !winnerTeam}
               title={
                 needsCoinToss
                   ? t("اول با شیر یا خط تعیین کن کدام تیم بماند.", "Bestimme zuerst per Münzwurf, welches Team bleibt.")
-                  : remMs > 0
-                    ? t("نتیجه فقط بعد از سوت پایان (۰۰:۰۰) ثبت می‌شود.", "Das Ergebnis kann erst nach dem Abpfiff (00:00) gespeichert werden.")
+                  : !canSubmitResult
+                    ? t("اول بازی را شروع کن؛ نتیجه وسط بازی یا در ۰۰:۰۰ ثبت می‌شود.", "Starte zuerst das Spiel; das Ergebnis kann während des Spiels oder bei 00:00 gespeichert werden.")
                     : !winnerTeam
                       ? t("اول برنده یا مساوی را انتخاب کن.", "Wähle zuerst Gewinner oder Unentschieden.")
                       : undefined
               }
               onClick={() => {
+                // ثبت وسط بازی یک تأییدیه می‌خواهد تا دست اشتباهی
+                // بازی را نبندد.
+                if (
+                  isEarlyResult &&
+                  !window.confirm(
+                    t(
+                      "زمان بازی هنوز تمام نشده است. بازی همین حالا تمام شود و نتیجه ثبت شود؟",
+                      "Die Spielzeit ist noch nicht abgelaufen. Spiel jetzt beenden und Ergebnis speichern?",
+                    ),
+                  )
+                )
+                  return;
                 runOp({
                   op: "result",
                   winner: winnerTeam,
                   ...(firstGameDraw && coinTossStay ? { stays: coinTossStay } : {}),
+                  ...(isEarlyResult ? { earlyWin: true } : {}),
                 });
               }}
             >

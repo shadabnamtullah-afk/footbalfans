@@ -32,7 +32,14 @@ export const timerOpSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("resetClock") }),
   z.object({ op: z.literal("restart") }),
   z.object({ op: z.literal("testMode"), on: z.boolean() }),
-  z.object({ op: z.literal("result"), winner: z.string(), stays: z.string().optional() }),
+  z.object({
+    op: z.literal("result"),
+    winner: z.string(),
+    stays: z.string().optional(),
+    // Goal counter off: the admin may end a started game early (e.g. a
+    // team reached 2 goals mid-game) after confirming in the UI.
+    earlyWin: z.boolean().optional(),
+  }),
   z.object({ op: z.literal("goal"), goal: goalSchema }),
   z.object({ op: z.literal("undo") }),
   z.object({ op: z.literal("newDay") }),
@@ -180,8 +187,12 @@ export function applyOp(prev: TimerState, op: TimerOp, now: number): TimerState 
       // of the two teams on the pitch (if given at all).
       if (op.stays !== undefined && op.stays !== s.teamA && op.stays !== s.teamB)
         throw new Error("stays");
-      // A result may only be recorded once the clock has reached 00:00.
-      if (remainingAt(s, now) > 0) throw new Error("notFinished");
+      // A result is recorded at 00:00, or earlier only when the admin
+      // explicitly confirms an early finish (earlyWin) for a game that
+      // has actually started — never for a game still at full time.
+      const remaining = remainingAt(s, now);
+      const started = s.running || remaining < s.minutes * 60_000;
+      if (remaining > 0 && !(op.earlyWin && started)) throw new Error("notFinished");
       const record: GameRecord = {
         n: s.history.length + 1,
         teamA: s.teamA,
