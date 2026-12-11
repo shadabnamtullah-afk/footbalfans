@@ -1,7 +1,3 @@
-// Futsal Pass — deep navy asymmetric split-screen player card.
-// SSR-safe: window/document/canvas/DeviceOrientationEvent are only touched
-// inside useEffect or client-only event handlers. Font family is unchanged
-// (the app's Vazirmatn theme); all labels use useT() for FA/DE.
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -12,7 +8,7 @@ import {
   MessageCircle,
   Pencil,
   Star,
-  ThumbsUp,
+  TrendingUp,
   Upload,
   UserRound,
   X,
@@ -37,7 +33,7 @@ import {
 } from "@/lib/team/pass";
 
 const SKILL_LABEL: Record<StrengthKey, [string, string]> = {
-  teamwork: ["کار تیمی و هماهنگی", "Teamgeist"],
+  teamwork: ["کار تیمی", "Teamgeist"],
   shooting: ["شوت‌زنی", "Schusskraft"],
   passing: ["پاسکاری", "Passspiel"],
   dribbling: ["دریبل", "Dribbling"],
@@ -45,18 +41,14 @@ const SKILL_LABEL: Record<StrengthKey, [string, string]> = {
   speed: ["سرعت", "Schnelligkeit"],
   stamina: ["استقامت", "Ausdauer"],
 };
+
 const POSITION_LABEL: Record<FutsalPosition, [string, string]> = {
   goalkeeper: ["دروازه‌بان", "Torwart"],
   defender: ["مدافع", "Verteidiger"],
   winger: ["بال کناری", "Flügelspieler"],
-  pivot: ["پایوت", "Pivot"],
+  pivot: ["راس", "Pivot"],
 };
-const POSITION_SHORT: Record<FutsalPosition, string> = {
-  goalkeeper: "GK",
-  defender: "DF",
-  winger: "WG",
-  pivot: "PV",
-};
+
 const FOOT_LABEL: Record<PreferredFoot, [string, string]> = {
   right: ["راست", "Rechts"],
   left: ["چپ", "Links"],
@@ -67,10 +59,12 @@ function positionLabel(key: FutsalPosition, t: (fa: string, de: string) => strin
   const [faL, deL] = POSITION_LABEL[key];
   return t(faL, deL);
 }
+
 function footLabel(key: PreferredFoot, t: (fa: string, de: string) => string) {
   const [faL, deL] = FOOT_LABEL[key];
   return t(faL, deL);
 }
+
 function skillLabel(key: StrengthKey, t: (fa: string, de: string) => string) {
   const [faL, deL] = SKILL_LABEL[key];
   return t(faL, deL);
@@ -124,28 +118,25 @@ export function FutsalPassCard({ playerId }: { playerId: string }) {
 
   const starsFilled = Math.min(5, Math.max(0, Math.ceil(data.totalEndorsements / 4)));
   const maxEndorse = Math.max(1, ...data.endorsements.map((e) => e.count));
-  // Mockup shows each strength as a % of the most-endorsed skill (top = 100%).
-  const skillPct = (count: number) => Math.round((count / maxEndorse) * 100);
+  const skillPct = (count: number) => (count === 0 ? 0 : Math.round((count / maxEndorse) * 100));
 
   return (
     <div className="futsal-pass">
       <div className="futsal-pass-inner">
         <header className="futsal-pass-header">
           <Link to="/overview" className="futsal-pass-back" aria-label={t("بازگشت", "Zurück")}>
-            <ChevronLeft />
+            <ChevronLeft size={20} />
           </Link>
           <div className="futsal-pass-title">
             <strong>{data.player.full_name}</strong>
-            <small dir="ltr">FUTSAL PASS</small>
           </div>
           <button
             type="button"
             onClick={shareWhatsApp}
             className="futsal-pass-share"
             aria-label={t("اشتراک در واتساپ", "Über WhatsApp teilen")}
-            title={t("اشتراک در واتساپ", "Über WhatsApp teilen")}
           >
-            <MessageCircle size={20} />
+            <MessageCircle size={18} />
           </button>
         </header>
 
@@ -156,63 +147,99 @@ export function FutsalPassCard({ playerId }: { playerId: string }) {
             goldAura={goldAura}
             isCutout={isCutout}
           />
+
           <div className="futsal-pass-stats">
             <div className="futsal-pass-pill">
-              <span className="futsal-pass-jersey">#{fa(data.player.jersey_number ?? 0)}</span>
+              <span className="futsal-pass-jersey" dir="ltr">
+                #{data.player.jersey_number ?? 10}
+              </span>
               <span className="futsal-pass-position">
-                {POSITION_SHORT[data.player.futsal_position]} ·{" "}
                 {positionLabel(data.player.futsal_position, t)}
               </span>
             </div>
 
             <div className="futsal-pass-grid">
-              <StatCard color="#38BDF8" label={t("گل‌ها", "Tore")} value={fa(data.goals)} />
-              <StatCard color="#34D399" label={t("بازی‌ها", "Spiele")} value={fa(data.matches)} />
-              <StatCard color="#A78BFA" label={t("میانگین گل", "Tore pro Spiel")} value={data.goalsPerMatch} dir="ltr" />
-              <StatCard color="#FB923C" label={t("پای تخصصی", "Starker Fuß")} value={footLabel(data.player.preferred_foot, t)} />
+              <StatCard
+                color="#38BDF8"
+                label={t("گل‌ها", "Tore")}
+                value={fa(data.goals)}
+              />
+              <StatCard
+                color="#34D399"
+                label={t("بازی‌ها", "Spiele")}
+                value={fa(data.matches)}
+              />
+              <StatCard
+                color="#A78BFA"
+                label={t("میانگین گل", "Tore/Spiel")}
+                value={data.goalsPerMatch}
+                dir="ltr"
+              />
+              <StatCard
+                color="#FB923C"
+                label={t("پای تخصصی", "Starker Fuß")}
+                value={footLabel(data.player.preferred_foot, t)}
+              />
             </div>
 
             <div className="futsal-pass-skills">
-              {data.endorsements.map((e) => (
-                <div className="futsal-pass-skill" key={e.skill}>
-                  <div className="futsal-pass-skill-top">
-                    <span>
-                      {skillLabel(e.skill, t)}
-                    </span>
-                    <span className="futsal-pass-skill-pct" style={{ color: STRENGTH_COLORS[e.skill] }}>
-                      +{fa(skillPct(e.count))}%
-                    </span>
-                  </div>
-                  <div className="futsal-pass-skill-row">
-                    <div className="futsal-pass-bar">
+              {data.endorsements.map((e) => {
+                const interactive = !isOwner;
+                return (
+                  <div
+                    key={e.skill}
+                    role={interactive ? "button" : undefined}
+                    tabIndex={interactive ? 0 : undefined}
+                    onClick={() => {
+                      if (interactive && !endorse.isPending) endorse.mutate(e.skill);
+                    }}
+                    onKeyDown={(ev) => {
+                      if (interactive && (ev.key === "Enter" || ev.key === " ") && !endorse.isPending) {
+                        ev.preventDefault();
+                        endorse.mutate(e.skill);
+                      }
+                    }}
+                    className={`futsal-pass-skill${interactive ? " interactive" : ""}${e.mine ? " endorsed" : ""}`}
+                    title={
+                      isOwner
+                        ? undefined
+                        : t("برای تایید این مهارت لمس کنید", "Tippen zum Bestätigen")
+                    }
+                  >
+                    <div className="futsal-pass-skill-top">
+                      <span className="futsal-pass-skill-name">
+                        {skillLabel(e.skill, t)}
+                        {e.mine && <Check size={12} className="futsal-pass-skill-check" />}
+                      </span>
+                      <span
+                        className="futsal-pass-skill-pct"
+                        style={{ color: STRENGTH_COLORS[e.skill] }}
+                        dir="ltr"
+                      >
+                        {fa(skillPct(e.count))}%
+                      </span>
+                    </div>
+                    <div className="futsal-pass-bar" dir="ltr">
                       <div
                         style={{
-                          width: `${e.count > 0 ? Math.max(8, skillPct(e.count)) : 0}%`,
+                          width: `${e.count > 0 ? Math.max(8, skillPct(e.count)) : 4}%`,
                           background: STRENGTH_COLORS[e.skill],
                         }}
                       />
                     </div>
-                    <button
-                      type="button"
-                      disabled={isOwner || endorse.isPending}
-                      onClick={() => endorse.mutate(e.skill)}
-                      className={`futsal-pass-endorse${e.mine ? " active" : ""}`}
-                      aria-label={t("تایید مهارت", "Fähigkeit bestätigen")}
-                      title={isOwner ? t("مهارت خودت را نمی‌توانی تایید کنی.", "Eigene Fähigkeiten können nicht bestätigt werden.") : t("تایید مهارت", "Fähigkeit bestätigen")}
-                    >
-                      <ThumbsUp size={15} />
-                      <span>+1</span>
-                    </button>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
-            <div className="futsal-pass-endorse-summary">
-              <span>
-                <strong>{fa(data.totalEndorsements)}</strong> {t("تاییدها", "Bestätigungen")}
+            <div className="futsal-pass-rating">
+              <strong className="futsal-pass-rating-score" dir="ltr">
+                {fa(data.totalEndorsements)}
+              </strong>
+              <span className="futsal-pass-rating-label">
+                {t("تایید هم‌تیمی‌ها", "Bestätigungen")}
               </span>
-              <span className="futsal-pass-stars" aria-label={t("تاییدها", "Bestätigungen")}>
+              <div className="futsal-pass-stars" dir="ltr">
                 {[0, 1, 2, 3, 4].map((i) => (
                   <Star
                     key={i}
@@ -221,53 +248,47 @@ export function FutsalPassCard({ playerId }: { playerId: string }) {
                     color="#FBBF24"
                   />
                 ))}
-              </span>
+              </div>
             </div>
 
             {data.form.results.length > 0 && (
               <div className="futsal-pass-form">
-                <div className="futsal-pass-form-title">
-                  <span>{t("۵ بازی اخیر", "Letzte 5 Spiele")}</span>
-                </div>
                 <div className="futsal-pass-badges" dir="ltr">
                   {data.form.results.map((r, i) => (
-                    <span key={i} className={`futsal-pass-badge ${r === "W" ? "win" : r === "D" ? "draw" : "loss"}`}>
+                    <span
+                      key={i}
+                      className={`futsal-pass-badge ${r === "W" ? "win" : r === "D" ? "draw" : "loss"}`}
+                    >
                       {r}
                     </span>
                   ))}
                 </div>
                 <div className="futsal-pass-form-rows">
-                  <span>
-                    {t("۵ بازی آخر", "Letzte 5 Spiele")}:{" "}
+                  <div>
+                    <span>{t("۵ بازی اخیر", "Letzte 5 Spiele")}</span>
                     <strong dir="ltr">
-                      {fa(data.form.wins)}W {fa(data.form.draws)}D {fa(data.form.losses)}L
+                      {data.form.wins}W {data.form.draws}D {data.form.losses}L
                     </strong>
-                  </span>
-                  <span>
-                    {t("گل در ۵ بازی آخر", "Tore in den letzten 5")}: <strong>{fa(data.form.goalsLast5)}</strong>
-                  </span>
-                  <span>
-                    {t("فرم فعلی", "Aktuelle Form")}:{" "}
+                  </div>
+                  <div>
+                    <span>{t("گل در ۵ بازی اخیر", "Tore in letzten 5")}</span>
+                    <strong className="futsal-pass-form-goals">{fa(data.form.goalsLast5)}</strong>
+                  </div>
+                  <div>
+                    <span>{t("فرم فعلی", "Aktuelle Form")}</span>
                     <strong className="futsal-pass-form-good">
-                      {data.form.wins >= 3
-                        ? t("عالی", "Ausgezeichnet")
-                        : t("خوب", "Gut")}
+                      <TrendingUp size={13} />
+                      {data.form.wins >= 3 ? t("عالی", "Ausgezeichnet") : t("خوب", "Gut")}
                     </strong>
-                  </span>
+                  </div>
                 </div>
-                <p className="futsal-pass-form-note">
-                  {t(
-                    "فقط بازی‌هایی که در تایمر گل زده‌ای؛ برد تیم‌ها بر اساس نام تیم ثبت می‌شود، نه ترکیب بازیکنان.",
-                    "Nur Spiele, in denen du im Timer getroffen hast – Siege werden nach Teamname erfasst, nicht nach Aufstellung.",
-                  )}
-                </p>
               </div>
             )}
 
             {isOwner && (
               <button type="button" className="futsal-pass-edit" onClick={() => setEditOpen(true)}>
-                <Pencil size={16} />
-                {t("ویرایش کارت", "Pass bearbeiten")}
+                <Pencil size={14} />
+                <span>{t("ویرایش کارت", "Pass bearbeiten")}</span>
               </button>
             )}
           </div>
@@ -302,7 +323,7 @@ function StatCard({
   dir?: "ltr";
 }) {
   return (
-    <div className="futsal-pass-stat" style={{ borderTopColor: color }}>
+    <div className="futsal-pass-stat">
       <strong style={{ color }} dir={dir}>
         {value}
       </strong>
@@ -324,40 +345,52 @@ function PortraitColumn({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const t = useT();
-  const [tilt, setTilt] = useState({ rx: 0, ry: 0, sx: 50, sy: 50 });
+  const [tilt, setTilt] = useState({ rx: 0, ry: 0, px: 0, py: 0, sx: 50, sy: 50 });
   const [gyroOn, setGyroOn] = useState(false);
   const [gyroAvailable, setGyroAvailable] = useState(false);
 
-  // Optional gyroscope — client-only, registered in an effect.
   useEffect(() => {
     if (typeof window === "undefined" || typeof DeviceOrientationEvent === "undefined") return;
     setGyroAvailable(true);
-    if (!gyroOn) return;
     const handler = (e: DeviceOrientationEvent) => {
       if (e.gamma == null || e.beta == null) return;
-      // Clamped so the portrait never tilts out of its column/frame.
+      const rx = Math.max(-12, Math.min(12, (e.beta - 45) / 3.5));
+      const ry = Math.max(-14, Math.min(14, e.gamma / 3.5));
       setTilt({
-        rx: Math.max(-6, Math.min(6, (e.beta - 45) / 6)),
-        ry: Math.max(-8, Math.min(8, e.gamma / 6)),
-        sx: Math.max(0, Math.min(100, 50 + e.gamma)),
-        sy: Math.max(0, Math.min(100, 50 + (e.beta - 45))),
+        rx,
+        ry,
+        px: -ry * 0.85,
+        py: -rx * 0.65,
+        sx: 50 + e.gamma * 1.2,
+        sy: 50 + (e.beta - 45) * 1.2,
       });
     };
     window.addEventListener("deviceorientation", handler);
     return () => window.removeEventListener("deviceorientation", handler);
-  }, [gyroOn]);
+  }, []);
 
   function onPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
     const el = ref.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
-    const px = (e.clientX - r.left) / r.width;
-    const py = (e.clientY - r.top) / r.height;
-    setTilt({ rx: (0.5 - py) * 10, ry: (px - 0.5) * 12, sx: px * 100, sy: py * 100 });
+    const nx = (e.clientX - r.left) / r.width;
+    const ny = (e.clientY - r.top) / r.height;
+    const rx = (0.5 - ny) * 16;
+    const ry = (nx - 0.5) * 18;
+    setTilt({
+      rx,
+      ry,
+      px: -ry * 0.85,
+      py: -rx * 0.65,
+      sx: nx * 100,
+      sy: ny * 100,
+    });
   }
+
   function resetTilt() {
-    setTilt({ rx: 0, ry: 0, sx: 50, sy: 50 });
+    setTilt({ rx: 0, ry: 0, px: 0, py: 0, sx: 50, sy: 50 });
   }
+
   async function enableGyro() {
     try {
       const doe = DeviceOrientationEvent as unknown as {
@@ -370,7 +403,7 @@ function PortraitColumn({
         setGyroOn(true);
       }
     } catch {
-      // Gyroscope stays off; pointer tilt still works.
+      // Fallback to pointer tilt
     }
   }
 
@@ -380,7 +413,7 @@ function PortraitColumn({
         ref={ref}
         className={`futsal-pass-portrait${goldAura ? " gold" : ""}`}
         style={{
-          transform: `perspective(900px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
+          transform: `perspective(950px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
           ["--sheen-x" as string]: `${tilt.sx}%`,
           ["--sheen-y" as string]: `${tilt.sy}%`,
         }}
@@ -388,46 +421,65 @@ function PortraitColumn({
         onPointerLeave={resetTilt}
       >
         <div className="futsal-pass-shield" aria-hidden="true">
-          <svg viewBox="0 0 100 120" fill="none">
+          <svg viewBox="0 0 120 260" fill="none" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="shieldFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={goldAura ? "#FBBF24" : "#34D399"} stopOpacity="0.14" />
+                <stop offset="65%" stopColor="#0F172A" stopOpacity="0.35" />
+                <stop offset="100%" stopColor="#070B14" stopOpacity="0.8" />
+              </linearGradient>
+              <linearGradient id="shieldStroke" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor={goldAura ? "#FDE68A" : "#6EE7B7"} stopOpacity="0.65" />
+                <stop offset="50%" stopColor="#94A3B8" stopOpacity="0.18" />
+                <stop offset="100%" stopColor={goldAura ? "#F59E0B" : "#10B981"} stopOpacity="0.55" />
+              </linearGradient>
+            </defs>
             <path
-              d="M50 4 L92 18 V62 C92 92 74 108 50 116 C26 108 8 92 8 62 V18 Z"
-              stroke="rgba(148,163,184,0.35)"
-              strokeWidth="2"
+              d="M60 4 L114 22 V195 C114 228 92 246 60 256 C28 246 6 228 6 195 V22 Z"
+              fill="url(#shieldFill)"
+              stroke="url(#shieldStroke)"
+              strokeWidth="1.5"
             />
           </svg>
         </div>
+
         <div className="futsal-pass-glow" aria-hidden="true" />
+
         {avatarUrl ? (
           <img
             src={avatarUrl}
             alt={name}
             className={isCutout ? "futsal-pass-photo cutout" : "futsal-pass-photo"}
+            style={{
+              transform: `translate3d(${tilt.px}px, ${tilt.py}px, 38px) scale(1.03)`,
+            }}
           />
         ) : (
-          <div className="futsal-pass-silhouette" aria-hidden="true">
-            <UserRound size={110} />
+          <div
+            className="futsal-pass-silhouette"
+            aria-hidden="true"
+            style={{ transform: `translate3d(${tilt.px}px, ${tilt.py}px, 32px)` }}
+          >
+            <UserRound size={100} />
           </div>
         )}
+
         {!isCutout && avatarUrl && <div className="futsal-pass-fade" aria-hidden="true" />}
         <div className="futsal-pass-sheen" aria-hidden="true" />
       </div>
+
       {gyroAvailable && !gyroOn && (
         <button type="button" className="futsal-pass-gyro" onClick={enableGyro}>
-          {t("حرکت با چرخش گوشی", "Bewegung per Gyroskop")}
+          {t("حرکت سه‌بعدی گوشی", "3D-Bewegung")}
         </button>
       )}
     </div>
   );
 }
 
-// Client-side image pipeline: resize/compress on <canvas> (max 600x800, q 0.82).
-// Optional background removal is dynamically imported inside this handler only.
-async function compressImage(
-  file: File,
-  removeBg: boolean,
-): Promise<{ blob: Blob; ext: string; bgFailed: boolean }> {
+async function compressImage(file: File, removeBg: boolean): Promise<{ blob: Blob; ext: string }> {
   const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 600 / bitmap.width, 800 / bitmap.height);
+  const scale = Math.min(1, 600 / bitmap.width, 950 / bitmap.height);
   const w = Math.max(1, Math.round(bitmap.width * scale));
   const h = Math.max(1, Math.round(bitmap.height * scale));
   const canvas = document.createElement("canvas");
@@ -437,24 +489,29 @@ async function compressImage(
   if (!ctx) throw new Error("canvas");
   ctx.drawImage(bitmap, 0, 0, w, h);
   bitmap.close();
+
   const compressed = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, "image/jpeg", 0.82),
+    canvas.toBlob(resolve, "image/jpeg", 0.88),
   );
   if (!compressed) throw new Error("compress");
-  if (!removeBg) return { blob: compressed, ext: "jpg", bgFailed: false };
+  if (!removeBg) return { blob: compressed, ext: "jpg" };
+
   try {
     const cutout = await Promise.race([
       (async () => {
         const { removeBackground } = await import("@imgly/background-removal");
-        return (await removeBackground(compressed)) as Blob;
+        return (await removeBackground(compressed, {
+          model: "medium",
+          output: { format: "image/png", quality: 0.92 },
+        })) as Blob;
       })(),
       new Promise<never>((_resolve, reject) =>
-        setTimeout(() => reject(new Error("bg-timeout")), 60_000),
+        setTimeout(() => reject(new Error("bg-timeout")), 45_000),
       ),
     ]);
-    return { blob: cutout, ext: "png", bgFailed: false };
+    return { blob: cutout, ext: "png" };
   } catch {
-    return { blob: compressed, ext: "jpg", bgFailed: true }; // Caller shows a visible notice.
+    return { blob: compressed, ext: "jpg" };
   }
 }
 
@@ -478,7 +535,12 @@ function EditPassDrawer({
   const [photo, setPhoto] = useState<{ path: string; preview: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Error | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (photo?.preview) URL.revokeObjectURL(photo.preview);
+    };
+  }, [photo]);
 
   const save = useMutation({
     mutationFn: () =>
@@ -507,18 +569,17 @@ function EditPassDrawer({
 
   async function onPhoto(file: File) {
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-      setError(new Error(t("عکس باید JPG، PNG یا WebP باشد.", "Das Foto muss im Format JPG, PNG oder WebP vorliegen.")));
+      setError(new Error(t("عکس باید JPG، PNG یا WebP باشد.", "Das Foto muss JPG, PNG oder WebP sein.")));
       return;
     }
     if (file.size > 8 * 1024 * 1024) {
-      setError(new Error(t("حجم عکس باید کمتر از ۸ مگابایت باشد.", "Das Foto darf höchstens 8 MB groß sein.")));
+      setError(new Error(t("حجم عکس باید کمتر از ۸ مگابایت باشد.", "Maximal 8 MB erlaubt.")));
       return;
     }
     setBusy(true);
     setError(null);
-    setNotice(null);
     try {
-      const { blob, ext, bgFailed } = await compressImage(file, removeBg);
+      const { blob, ext } = await compressImage(file, removeBg);
       const type = (ext === "png" ? "image/png" : "image/jpeg") as "image/jpeg" | "image/png";
       const upload = await getPassUploadUrl({ data: { type, size: blob.size } });
       const res = await fetch(upload.url, {
@@ -526,18 +587,11 @@ function EditPassDrawer({
         headers: { "Content-Type": type },
         body: blob,
       });
-      if (!res.ok) throw new Error(t("عکس بارگذاری نشد.", "Das Foto konnte nicht hochgeladen werden."));
+      if (!res.ok) throw new Error(t("عکس بارگذاری نشد.", "Upload fehlgeschlagen."));
+      if (photo?.preview) URL.revokeObjectURL(photo.preview);
       setPhoto({ path: upload.path, preview: URL.createObjectURL(blob) });
-      if (bgFailed) {
-        setNotice(
-          t(
-            "حذف پس‌زمینه انجام نشد؛ عکس معمولی انتخاب شد. می‌توانی دوباره تلاش کنی یا همین را ذخیره کنی.",
-            "Hintergrund konnte nicht entfernt werden; das normale Foto wurde ausgewählt. Du kannst es erneut versuchen oder so speichern.",
-          ),
-        );
-      }
     } catch (e) {
-      setError(e instanceof Error ? e : new Error(t("بارگذاری انجام نشد.", "Der Upload ist fehlgeschlagen.")));
+      setError(e instanceof Error ? e : new Error(t("بارگذاری انجام نشد.", "Upload fehlgeschlagen.")));
     } finally {
       setBusy(false);
     }
@@ -547,11 +601,15 @@ function EditPassDrawer({
     <Modal open={open} onClose={onClose} title={t("ویرایش فوتسال پاس", "Futsal-Pass bearbeiten")}>
       <div className="futsal-pass-edit-form">
         {photo && (
-          <img src={photo.preview} alt={t("عکس انتخاب‌شده", "Ausgewähltes Foto")} className="futsal-pass-edit-preview" />
+          <img
+            src={photo.preview}
+            alt={t("عکس انتخاب‌شده", "Ausgewähltes Foto")}
+            className="futsal-pass-edit-preview"
+          />
         )}
         <label className="futsal-pass-upload">
           <Upload size={16} />
-          {busy ? t("در حال بارگذاری…", "Wird hochgeladen…") : t("انتخاب عکس", "Foto auswählen")}
+          {busy ? t("در حال برش و بارگذاری…", "Wird freigestellt…") : t("انتخاب عکس سرتاپا", "Ganzkörperfoto wählen")}
           <input
             type="file"
             accept="image/jpeg,image/png,image/webp"
@@ -565,14 +623,8 @@ function EditPassDrawer({
         </label>
         <label className="futsal-pass-check">
           <input type="checkbox" checked={removeBg} onChange={(e) => setRemoveBg(e.target.checked)} />
-          {t("حذف پس‌زمینه (برش پوستر)", "Hintergrund entfernen (Poster-Ausschnitt)")}
+          {t("حذف پس‌زمینه (برش سه‌بعدی روی سپر)", "Hintergrund entfernen (3D-Ausschnitt)")}
         </label>
-        <p className="futsal-pass-hint">
-          {t(
-            "حذف پس‌زمینه به‌صورت پیش‌فرض روشن است و فقط روی عکس تازه آپلودشده اعمال می‌شود؛ عکس قبلی خودبه‌خود بریده نمی‌شود.",
-            "Hintergrund entfernen ist standardmäßig an und gilt nur für ein neu hochgeladenes Foto; das alte Foto wird nicht automatisch freigestellt.",
-          )}
-        </p>
 
         <label className="futsal-pass-field">
           <span>{t("شماره پیراهن", "Trikotnummer")}</span>
@@ -616,7 +668,11 @@ function EditPassDrawer({
                 type="button"
                 onClick={() => toggleStrength(s)}
                 className={`futsal-pass-chip${strengths.includes(s) ? " active" : ""}`}
-                style={strengths.includes(s) ? { borderColor: STRENGTH_COLORS[s], color: STRENGTH_COLORS[s] } : undefined}
+                style={
+                  strengths.includes(s)
+                    ? { borderColor: STRENGTH_COLORS[s], color: STRENGTH_COLORS[s] }
+                    : undefined
+                }
               >
                 {strengths.includes(s) && <Check size={14} />}
                 {skillLabel(s, t)}
@@ -625,11 +681,6 @@ function EditPassDrawer({
           </div>
         </div>
 
-        {notice && (
-          <p className="futsal-pass-notice" role="status">
-            {notice}
-          </p>
-        )}
         <ActionError error={error} />
         <div className="futsal-pass-edit-actions">
           <Button variant="outline" onClick={onClose}>
@@ -658,7 +709,10 @@ export function FutsalPassTeammatePage({ playerId }: { playerId: string }) {
     return (
       <div className="futsal-pass">
         <div className="futsal-pass-form">
-          <p>{localizeError(error instanceof Error ? error : null) ?? t("بازیکن پیدا نشد.", "Spieler:in nicht gefunden.")}</p>
+          <p>
+            {localizeError(error instanceof Error ? error : null) ??
+              t("بازیکن پیدا نشد.", "Spieler:in nicht gefunden.")}
+          </p>
           <Link to="/overview" className="futsal-pass-back-link">
             {t("بازگشت به خانه تیم", "Zurück zur Startseite")}
           </Link>
