@@ -30,6 +30,7 @@ import {
   PREFERRED_FEET,
   STRENGTH_COLORS,
   STRENGTH_KEYS,
+  deletePassUpload,
   getPassUploadUrl,
   getPublicFutsalPass,
   toggleEndorsement,
@@ -72,6 +73,15 @@ function positionLabel(key: FutsalPosition, t: (fa: string, de: string) => strin
 function footLabel(key: PreferredFoot, t: (fa: string, de: string) => string) {
   const [faL, deL] = FOOT_LABEL[key];
   return t(faL, deL);
+}
+
+// goalsPerMatch arrives as a fixed "0.50" string. Show it with the same
+// digits as the other stats: Persian digits + decimal separator in FA,
+// decimal comma in DE. Two decimals are kept either way.
+function localizeDecimal(value: string, persian: boolean): string {
+  if (!persian) return value.replace(".", ",");
+  const digits = "۰۱۲۳۴۵۶۷۸۹";
+  return value.replace(/[0-9]/g, (d) => digits[Number(d)]).replace(".", "٫");
 }
 
 function skillLabel(key: StrengthKey, t: (fa: string, de: string) => string) {
@@ -280,7 +290,7 @@ function FutsalPassCardView({
               <StatCard
                 color="#A78BFA"
                 label={t("میانگین گل", "Tore/Spiel")}
-                value={data.goalsPerMatch}
+                value={localizeDecimal(data.goalsPerMatch, t("fa", "de") === "fa")}
                 dir="ltr"
               />
               <StatCard
@@ -949,6 +959,32 @@ function EditPassDrawer({
     };
   }, [photo]);
 
+  // Fresh drawer each time it opens: no stale notice/error from last time.
+  const openRef = useRef(open);
+  useEffect(() => {
+    openRef.current = open;
+    if (open) {
+      setNotice(null);
+      setError(null);
+    }
+  }, [open]);
+
+  // The photo is uploaded to storage as soon as it is chosen, so closing
+  // without saving must delete that unsaved file again (own path only,
+  // enforced server-side) and clear the local state.
+  function discardUnsavedPhoto() {
+    if (!photo) return;
+    void deletePassUpload({ data: { path: photo.path } }).catch(() => {});
+    setPhoto(null);
+  }
+
+  function handleClose() {
+    discardUnsavedPhoto();
+    setNotice(null);
+    setError(null);
+    onClose();
+  }
+
   const save = useMutation({
     mutationFn: () =>
       updateFutsalPass({
@@ -960,7 +996,13 @@ function EditPassDrawer({
           avatar_url: photo?.path ?? null,
         },
       }),
-    onSuccess: onSaved,
+    onSuccess: () => {
+      // Saved photo is now the profile photo: clear state WITHOUT deleting.
+      setPhoto(null);
+      setNotice(null);
+      setError(null);
+      onSaved();
+    },
     onError: (e) => setError(e instanceof Error ? e : new Error("save")),
   });
 
@@ -996,7 +1038,16 @@ function EditPassDrawer({
         body: blob,
       });
       if (!res.ok) throw new Error(t("عکس بارگذاری نشد.", "Upload fehlgeschlagen."));
-      if (photo?.preview) URL.revokeObjectURL(photo.preview);
+      if (!openRef.current) {
+        // Drawer was closed while uploading: remove the unsaved file.
+        void deletePassUpload({ data: { path: upload.path } }).catch(() => {});
+        return;
+      }
+      if (photo) {
+        // Replaced before saving: the earlier upload is orphaned, delete it.
+        void deletePassUpload({ data: { path: photo.path } }).catch(() => {});
+        if (photo.preview) URL.revokeObjectURL(photo.preview);
+      }
       setPhoto({ path: upload.path, preview: URL.createObjectURL(blob) });
       if (bgFailed) {
         setNotice(
@@ -1014,7 +1065,7 @@ function EditPassDrawer({
   }
 
   return (
-    <Modal open={open} onClose={onClose} title={t("ویرایش فوتسال پاس", "Futsal-Pass bearbeiten")}>
+    <Modal open={open} onClose={handleClose} title={t("ویرایش فوتسال پاس", "Futsal-Pass bearbeiten")}>
       <div className="futsal-pass-edit-form">
         {photo && (
           <img
@@ -1108,7 +1159,7 @@ function EditPassDrawer({
         )}
         <ActionError error={error} />
         <div className="futsal-pass-edit-actions">
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" onClick={handleClose}>
             <X size={16} />
             {t("لغو", "Abbrechen")}
           </Button>

@@ -328,8 +328,19 @@ export const updateFutsalPass = createServerFn({ method: "POST" })
   .handler(async ({ data }) => {
     const { requireMember, supabaseAdmin } = await import("./session.server");
     const me = await requireMember();
-    if (data.avatar_url && !data.avatar_url.startsWith(`${me.id}/`))
+    if (data.avatar_url && !isOwnAvatarPath(data.avatar_url, me.id))
       throw new Error("عکس پروفایل معتبر نیست.");
+    // Remember the previous photo so it can be removed from storage after a
+    // successful save (otherwise every photo change leaves a file behind).
+    let oldAvatarPath: string | null = null;
+    if (data.avatar_url) {
+      const { data: cur } = await supabaseAdmin
+        .from("users")
+        .select("avatar_url")
+        .eq("id", me.id)
+        .maybeSingle();
+      oldAvatarPath = (cur?.avatar_url as string | null) ?? null;
+    }
     try {
       const { error } = await supabaseAdmin
         .from("users")
@@ -345,6 +356,51 @@ export const updateFutsalPass = createServerFn({ method: "POST" })
     } catch (e) {
       if (isMissingColumn(e)) throw new Error(LOVABLE_MSG);
       throw new Error("ذخیره نشد؛ اطلاعات را بررسی و دوباره امتحان کن.");
+    }
+    // Best-effort cleanup of the replaced photo: only the member's own path
+    // in the pass bucket, never the photo that was just saved. A failure
+    // here must not fail the save. Older team-images photos are left alone.
+    if (
+      oldAvatarPath &&
+      data.avatar_url &&
+      oldAvatarPath !== data.avatar_url &&
+      isOwnAvatarPath(oldAvatarPath, me.id)
+    ) {
+      try {
+        await supabaseAdmin.storage.from("player-avatars").remove([oldAvatarPath]);
+      } catch {
+        // Orphan cleanup only; ignore.
+      }
+    }
+    return true;
+  });
+
+// An avatar storage path is the member's own only under their id folder,
+// with no parent-directory tricks.
+function isOwnAvatarPath(path: string, memberId: string): boolean {
+  return path.startsWith(`${memberId}/`) && !path.includes("..") && !path.includes("\\");
+}
+
+// Delete an uploaded-but-unsaved pass photo (edit drawer cancelled or the
+// photo was replaced before saving) so it does not stay orphaned in the
+// bucket. Only the authenticated member's own path, and never the photo
+// currently saved on their profile.
+export const deletePassUpload = createServerFn({ method: "POST" })
+  .inputValidator(z.object({ path: z.string().max(300) }))
+  .handler(async ({ data }) => {
+    const { requireMember, supabaseAdmin } = await import("./session.server");
+    const me = await requireMember();
+    if (!isOwnAvatarPath(data.path, me.id)) return false;
+    const { data: cur } = await supabaseAdmin
+      .from("users")
+      .select("avatar_url")
+      .eq("id", me.id)
+      .maybeSingle();
+    if (cur?.avatar_url === data.path) return false;
+    try {
+      await supabaseAdmin.storage.from("player-avatars").remove([data.path]);
+    } catch {
+      return false;
     }
     return true;
   });
