@@ -545,6 +545,45 @@ function TimerPage() {
   const canAddTime =
     canControl && gameStarted && remMs > 0 && !twoGoalTeam && extraMs < MAX_EXTRA_MS;
 
+  // آخرین اقدام و نام مدیر (مرحلهٔ ۴): سرور اسم را از نشست کاربر
+  // می‌زند، نه از گوشی؛ روی گوشی همه زنده یکسان دیده می‌شود.
+  const lastAction = state.lastAction ?? null;
+  const lastActionLabel = (() => {
+    if (!lastAction) return "";
+    const clock = `${String(Math.floor(lastAction.clockMs / 60_000)).padStart(2, "0")}:${String(Math.floor((lastAction.clockMs % 60_000) / 1000)).padStart(2, "0")}`;
+    const what =
+      lastAction.kind === "score"
+        ? lastAction.delta === -1
+          ? `${t("کم کردن گل", "Tor korrigiert")} ${lastAction.team ?? ""}`
+          : `${t("گل", "Tor")} ${lastAction.team ?? ""}`
+        : lastAction.kind === "addTime"
+          ? `${t("وقت اضافه", "Extrazeit")} +${lastAction.minutes ?? ""} ${t("دقیقه", "Min.")}`
+          : lastAction.kind === "result"
+            ? lastAction.team === DRAW
+              ? t("ثبت مساوی", "Unentschieden gespeichert")
+              : `${t("ثبت نتیجه — برنده", "Ergebnis gespeichert — Gewinner")} ${lastAction.team ?? ""}`
+            : lastAction.kind === "start"
+              ? t("شروع بازی", "Spiel gestartet")
+              : lastAction.kind === "pause"
+                ? t("توقف بازی", "Spiel pausiert")
+                : lastAction.kind === "undo"
+                  ? t("برگرداندن اقدام قبلی", "Letzte Aktion rückgängig")
+                  : lastAction.kind === "goalCounter"
+                    ? `${t("گل‌شمار", "Torzähler")} ${lastAction.on ? t("روشن", "an") : t("خاموش", "aus")}`
+                    : lastAction.kind === "testMode"
+                      ? `${t("حالت تست", "Testmodus")} ${lastAction.on ? t("روشن", "an") : t("خاموش", "aus")}`
+                      : lastAction.kind === "resetClock"
+                        ? t("ریست زمان", "Zeit zurückgesetzt")
+                        : lastAction.kind === "restart"
+                          ? t("شروع دوباره", "Neu gestartet")
+                          : lastAction.kind === "goal"
+                            ? `${t("ثبت گلزن", "Torschütze")} ${lastAction.team ?? ""}`
+                            : lastAction.kind === "newDay"
+                              ? t("شروع روز جدید", "Neuer Spieltag")
+                              : t("شروع مسابقات", "Spiele eingerichtet");
+    return `${t("آخرین اقدام:", "Letzte Aktion:")} ${lastAction.actorName} · ${what} · ${clock}`;
+  })();
+
   const handleShareToWall = async () => {
     if (state.history.length === 0 || action.isPending) return;
     // نتایج تست هرگز نباید به‌عنوان نتیجه واقعی به رختکن بروند.
@@ -826,6 +865,39 @@ function TimerPage() {
           </table>
         </div>
 
+
+        {state.history.length > 0 && (
+          <div className="bg-card border rounded-2xl p-3.5 shadow-sm">
+            <div className="text-xs font-bold text-muted-foreground mb-2">
+              {t("تاریخچه بازی‌ها", "Spielverlauf")}
+            </div>
+            <ul className="divide-y text-sm">
+              {[...state.history].reverse().map((g) => (
+                <li key={g.n} className="py-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold break-words">
+                      {t("بازی", "Spiel")} {g.n}: {g.teamA}
+                      {g.scoreA !== undefined && g.scoreB !== undefined
+                        ? ` ${g.scoreA}–${g.scoreB} `
+                        : " – "}
+                      {g.teamB}
+                    </span>
+                    <span className="shrink-0 text-xs font-bold text-muted-foreground">
+                      {g.winner === DRAW
+                        ? t("مساوی", "Unentschieden")
+                        : `${t("برنده:", "Gewinner:")} ${g.winner}`}
+                    </span>
+                  </div>
+                  {g.recordedBy?.name && (
+                    <div className="mt-0.5 text-[11px] text-muted-foreground">
+                      {t("ثبت‌شده توسط:", "Gespeichert von:")} {g.recordedBy.name}
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {canControl && state.history.length > 0 && (
           <Button
@@ -1274,27 +1346,33 @@ function TimerPage() {
         </div>
       </div>
 
-      {/* نوار برگردان: فقط وقتی اقدام قابل برگشتی هست (گل یا وقت
-          اضافه). نام مدیر در مرحلهٔ ۴ به همین نوار اضافه می‌شود. */}
+      {/* نوار آخرین اقدام (مرحلهٔ ۴): نام مدیر + اقدام + ساعت بازی،
+          برای همه زنده دیده می‌شود. دکمهٔ برگردان فقط برای مدیرها و
+          فقط وقتی اقدام قابل برگشتی هست. ارتفاع نوار رزرو شده تا
+          صفحه نپرد. */}
       <div className="flex min-h-11 w-full items-center">
-        {canControl && state.lastUndo && (
+        {(lastAction || (canControl && state.lastUndo)) && (
           <div className="flex w-full items-center gap-2 rounded-xl border bg-muted/50 px-3 py-1.5">
-            <span className="flex-1 text-center text-[11px] font-bold text-muted-foreground">
-              {state.lastUndo.kind === "score"
-                ? t("آخرین اقدام: ثبت گل", "Letzte Aktion: Tor")
-                : `${t("آخرین اقدام: وقت اضافه", "Letzte Aktion: Extrazeit")} +${state.lastUndo.minutes}`}
+            <span className="flex-1 text-center text-[11px] font-bold text-muted-foreground break-words">
+              {lastAction
+                ? lastActionLabel
+                : state.lastUndo?.kind === "score"
+                  ? t("آخرین اقدام: ثبت گل", "Letzte Aktion: Tor")
+                  : `${t("آخرین اقدام: وقت اضافه", "Letzte Aktion: Extrazeit")} +${state.lastUndo?.minutes ?? ""}`}
             </span>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-10 shrink-0 gap-1.5 font-bold"
-              disabled={cmd.isPending}
-              onClick={() => runOp({ op: "undo" })}
-            >
-              <Undo2 className="h-4 w-4" />
-              {t("برگردان", "Rückgängig")}
-            </Button>
+            {canControl && state.lastUndo && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-10 shrink-0 gap-1.5 font-bold"
+                disabled={cmd.isPending}
+                onClick={() => runOp({ op: "undo" })}
+              >
+                <Undo2 className="h-4 w-4" />
+                {t("برگردان", "Rückgängig")}
+              </Button>
+            )}
           </div>
         )}
       </div>

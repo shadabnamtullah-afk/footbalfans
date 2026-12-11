@@ -630,7 +630,12 @@ export const timerCommand = createServerFn({ method: "POST" })
       }
       let next: TimerState;
       try {
-        next = applyOp(normalizeTimerState(row.state), data.op, Date.now());
+        // Actor identity comes from the server session (requireMember),
+        // never from the client payload — a fake name cannot be sent.
+        next = applyOp(normalizeTimerState(row.state), data.op, Date.now(), {
+          id: me.id,
+          name: me.full_name,
+        });
       } catch {
         throw new Error("این کار با وضعیت فعلی بازی ممکن نیست.");
       }

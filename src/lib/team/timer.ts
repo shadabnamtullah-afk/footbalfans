@@ -3,6 +3,27 @@ export const goalSchema = z.object({ userId: z.string().uuid(), team: z.string()
 export type Goal = z.infer<typeof goalSchema>;
 /** A finished game. `testMode` is the mode in effect when the result was
  * recorded — old records predate the flag and count as real games. */
+/** Who performed a timer action. Always stamped server-side from the
+ * authenticated member — never taken from client input. `id` keeps
+ * members with the same name apart; `name` is display-only. */
+export type TimerActor = { id: string; name: string };
+/** The last important action on this timer, for the last-action bar
+ * (step 4). `clockMs` is the game-clock remaining when it happened. */
+export type TimerLastAction = {
+  actorId: string;
+  actorName: string;
+  kind:
+    | "configure" | "start" | "pause" | "resetClock" | "restart"
+    | "testMode" | "goalCounter" | "score" | "addTime" | "goal"
+    | "result" | "undo" | "newDay";
+  at: number;
+  clockMs: number;
+  /** Team the action was about (goal team / result winner), if any. */
+  team?: string;
+  delta?: 1 | -1;
+  minutes?: 1 | 2;
+  on?: boolean;
+};
 export type GameRecord = {
   n: number;
   teamA: string;
@@ -10,6 +31,8 @@ export type GameRecord = {
   winner: string;
   goals: Goal[];
   testMode?: boolean;
+  /** Admin who saved this result (step 4). Old records have none. */
+  recordedBy?: TimerActor;
   /** Team score at save time when the goal counter was on. */
   scoreA?: number;
   scoreB?: number;
@@ -45,6 +68,8 @@ export type TimerCore = {
   extraMs: number;
   /** Last reversible action (goal or extra time), or null. */
   lastUndo: TimerUndoAction | null;
+  /** Last important action + who did it (step 4), or null. */
+  lastAction: TimerLastAction | null;
 };
 export type TimerState = TimerCore & { undo: TimerCore[] };
 export const DRAW = "DRAW";
@@ -101,6 +126,7 @@ export function emptyTimer(): TimerState {
     scoreB: 0,
     extraMs: 0,
     lastUndo: null,
+    lastAction: null,
     undo: [],
   };
 }
@@ -129,6 +155,34 @@ export function normalizeTimerState(raw: unknown): TimerState {
       return { kind: "addTime", minutes: u.minutes };
     return null;
   };
+  const actor = (v: unknown): TimerActor | undefined => {
+    const a = (v ?? {}) as Partial<TimerActor>;
+    return typeof a.id === "string" && a.id && typeof a.name === "string" && a.name
+      ? { id: a.id, name: a.name }
+      : undefined;
+  };
+  const lastAction = (v: unknown): TimerLastAction | null => {
+    const a = (v ?? {}) as Partial<TimerLastAction>;
+    const kinds = ["configure","start","pause","resetClock","restart","testMode","goalCounter","score","addTime","goal","result","undo","newDay"];
+    if (typeof a.actorId !== "string" || !a.actorId) return null;
+    if (typeof a.actorName !== "string" || !a.actorName) return null;
+    if (!kinds.includes(a.kind as string)) return null;
+    if (typeof a.at !== "number" || !Number.isFinite(a.at)) return null;
+    return {
+      actorId: a.actorId,
+      actorName: a.actorName,
+      kind: a.kind as TimerLastAction["kind"],
+      at: a.at,
+      clockMs:
+        typeof a.clockMs === "number" && Number.isFinite(a.clockMs)
+          ? Math.max(0, Math.trunc(a.clockMs))
+          : 0,
+      ...(typeof a.team === "string" && a.team ? { team: a.team } : {}),
+      ...(a.delta === 1 || a.delta === -1 ? { delta: a.delta } : {}),
+      ...(a.minutes === 1 || a.minutes === 2 ? { minutes: a.minutes } : {}),
+      ...(typeof a.on === "boolean" ? { on: a.on } : {}),
+    };
+  };
   const { undo: _baseUndo, ...baseCore } = base;
   const coreFields = (c: Partial<TimerCore>): TimerCore => ({
     ...baseCore,
@@ -136,13 +190,18 @@ export function normalizeTimerState(raw: unknown): TimerState {
     testMode: typeof c.testMode === "boolean" ? c.testMode : base.testMode,
     teams: arr<string>(c.teams),
     queue: arr<string>(c.queue),
-    history: arr<GameRecord>(c.history),
+    history: arr<GameRecord>(c.history).map((g) => {
+      const recordedBy = actor(g?.recordedBy);
+      const { recordedBy: _old, ...rest } = (g ?? {}) as GameRecord;
+      return recordedBy ? { ...rest, recordedBy } : rest;
+    }),
     goals: arr<Goal>(c.goals),
     goalCounter: typeof c.goalCounter === "boolean" ? c.goalCounter : base.goalCounter,
     scoreA: score(c.scoreA),
     scoreB: score(c.scoreB),
     extraMs: extra(c.extraMs),
     lastUndo: undoAction(c.lastUndo),
+    lastAction: lastAction(c.lastAction),
   });
   return {
     ...coreFields(s),
@@ -225,73 +284,117 @@ export function rotate(s: TimerCore, winner: string, stays?: string): Pick<Timer
     ? { teamA, teamB: next, queue, longer: teamA }
     : { teamA: next, teamB, queue, longer: teamB };
 }
-export function applyOp(prev: TimerState, op: TimerOp, now: number): TimerState {
+export function applyOp(
+  prev: TimerState,
+  op: TimerOp,
+  now: number,
+  actor?: TimerActor,
+): TimerState {
   const s: TimerState = structuredClone(prev);
+  // Stamp who did this (step 4). The actor comes from the server
+  // session, never from the op payload, so a client cannot fake a
+  // name. No-op actions (start while running, undo with nothing to
+  // undo) return before stamping.
+  const stamp = (
+    next: TimerState,
+    kind: TimerLastAction["kind"],
+    extra: Partial<TimerLastAction> = {},
+  ): TimerState =>
+    actor && actor.id && actor.name
+      ? {
+          ...next,
+          lastAction: {
+            actorId: actor.id,
+            actorName: actor.name,
+            kind,
+            at: now,
+            clockMs: remainingAt(s, now),
+            ...extra,
+          },
+        }
+      : next;
   switch (op.op) {
     case "configure": {
       const teams = Array.from(new Set(op.teams));
       if (teams.length < 2) throw new Error("teams");
-      return {
-        ...emptyTimer(),
-        testMode: s.testMode,
-        goalCounter: s.goalCounter,
-        minutes: op.minutes,
-        teams,
-        teamA: teams[0]!,
-        teamB: teams[1]!,
-        queue: teams.slice(2),
-        longer: teams[0]!,
-        remainingMs: op.minutes * 60_000,
-        undo: [],
-      };
+      return stamp(
+        {
+          ...emptyTimer(),
+          testMode: s.testMode,
+          goalCounter: s.goalCounter,
+          minutes: op.minutes,
+          teams,
+          teamA: teams[0]!,
+          teamB: teams[1]!,
+          queue: teams.slice(2),
+          longer: teams[0]!,
+          remainingMs: op.minutes * 60_000,
+          undo: [],
+        },
+        "configure",
+        { clockMs: op.minutes * 60_000 },
+      );
     }
     case "start":
       if (s.running || !s.teams.length) return s;
       // A 2-goal finish stays stopped until the score is corrected
       // below 2 (or the result is saved) — no resuming past the end.
       if (s.goalCounter && (s.scoreA >= 2 || s.scoreB >= 2)) return s;
-      return { ...s, running: true, endsAt: now + remainingAt(s, now) };
+      return stamp({ ...s, running: true, endsAt: now + remainingAt(s, now) }, "start");
     case "pause":
       if (!s.running) return s;
-      return { ...s, running: false, remainingMs: remainingAt(s, now), endsAt: null };
+      return stamp(
+        { ...s, running: false, remainingMs: remainingAt(s, now), endsAt: null },
+        "pause",
+      );
     case "resetClock":
-      return {
-        ...s,
-        running: false,
-        endsAt: null,
-        remainingMs: s.minutes * 60_000,
-        scoreA: 0,
-        scoreB: 0,
-        extraMs: 0,
-        lastUndo: null,
-      };
+      return stamp(
+        {
+          ...s,
+          running: false,
+          endsAt: null,
+          remainingMs: s.minutes * 60_000,
+          scoreA: 0,
+          scoreB: 0,
+          extraMs: 0,
+          lastUndo: null,
+        },
+        "resetClock",
+      );
     case "restart":
       // One-tap restart at 00:00: full duration and running immediately.
       // The previous game's goals must not carry into the new game.
-      return {
-        ...s,
-        running: true,
-        endsAt: now + s.minutes * 60_000,
-        remainingMs: s.minutes * 60_000,
-        goals: [],
-        scoreA: 0,
-        scoreB: 0,
-        extraMs: 0,
-        lastUndo: null,
-      };
+      return stamp(
+        {
+          ...s,
+          running: true,
+          endsAt: now + s.minutes * 60_000,
+          remainingMs: s.minutes * 60_000,
+          goals: [],
+          scoreA: 0,
+          scoreB: 0,
+          extraMs: 0,
+          lastUndo: null,
+        },
+        "restart",
+      );
     case "testMode":
-      return { ...s, testMode: op.on };
+      return stamp({ ...s, testMode: op.on }, "testMode", { on: op.on });
     case "goalCounter":
       // Switching the counter off clears the score, so switching it
       // back on always starts from 0-0. The clock state is untouched:
       // if it auto-stopped at 2 goals, the admin can resume manually.
-      return {
-        ...s,
-        goalCounter: op.on,
-        scoreA: op.on ? s.scoreA : 0,
-        scoreB: op.on ? s.scoreB : 0,
-        lastUndo: null,
-      };
+      return stamp(
+        {
+          ...s,
+          goalCounter: op.on,
+          scoreA: op.on ? s.scoreA : 0,
+          scoreB: op.on ? s.scoreB : 0,
+          lastUndo: null,
+        },
+        "goalCounter",
+        { on: op.on },
+      );
     case "score": {
       if (!s.goalCounter) throw new Error("goalCounterOff");
       if (!s.teams.length) throw new Error("teams");
@@ -312,15 +415,19 @@ export function applyOp(prev: TimerState, op: TimerOp, now: number): TimerState 
       // phone stops together. Correcting back below 2 leaves the
       // clock paused; the admin resumes it with Start.
       const twoGoals = scoreA >= 2 || scoreB >= 2;
-      return {
-        ...s,
-        scoreA,
-        scoreB,
-        running: twoGoals ? false : s.running,
-        endsAt: twoGoals ? null : s.endsAt,
-        remainingMs: twoGoals ? remaining : s.remainingMs,
-        lastUndo: { kind: "score", side: op.side, delta: op.delta },
-      };
+      return stamp(
+        {
+          ...s,
+          scoreA,
+          scoreB,
+          running: twoGoals ? false : s.running,
+          endsAt: twoGoals ? null : s.endsAt,
+          remainingMs: twoGoals ? remaining : s.remainingMs,
+          lastUndo: { kind: "score", side: op.side, delta: op.delta },
+        },
+        "score",
+        { team: op.side === "A" ? s.teamA : s.teamB, delta: op.delta },
+      );
     }
     case "addTime": {
       if (!s.teams.length) throw new Error("teams");
@@ -333,17 +440,23 @@ export function applyOp(prev: TimerState, op: TimerOp, now: number): TimerState 
         throw new Error("gameFinished");
       const addMs = op.minutes * 60_000;
       if ((s.extraMs ?? 0) + addMs > MAX_EXTRA_MS) throw new Error("extraTimeCap");
-      return {
-        ...s,
-        extraMs: (s.extraMs ?? 0) + addMs,
-        endsAt: s.running && s.endsAt ? s.endsAt + addMs : s.endsAt,
-        remainingMs: s.running ? s.remainingMs : remaining + addMs,
-        lastUndo: { kind: "addTime", minutes: op.minutes },
-      };
+      return stamp(
+        {
+          ...s,
+          extraMs: (s.extraMs ?? 0) + addMs,
+          endsAt: s.running && s.endsAt ? s.endsAt + addMs : s.endsAt,
+          remainingMs: s.running ? s.remainingMs : remaining + addMs,
+          lastUndo: { kind: "addTime", minutes: op.minutes },
+        },
+        "addTime",
+        { minutes: op.minutes },
+      );
     }
     case "goal":
       if (op.goal.team !== s.teamA && op.goal.team !== s.teamB) throw new Error("team");
-      return { ...s, goals: [...s.goals, op.goal], lastUndo: null };
+      return stamp({ ...s, goals: [...s.goals, op.goal], lastUndo: null }, "goal", {
+        team: op.goal.team,
+      });
     case "result": {
       if (op.winner !== DRAW && op.winner !== s.teamA && op.winner !== s.teamB)
         throw new Error("winner");
@@ -379,21 +492,28 @@ export function applyOp(prev: TimerState, op: TimerOp, now: number): TimerState 
         // saving must not turn test goals into real stats.
         testMode: s.testMode,
         ...(s.goalCounter ? { scoreA: s.scoreA, scoreB: s.scoreB } : {}),
+        ...(actor && actor.id && actor.name
+          ? { recordedBy: { id: actor.id, name: actor.name } }
+          : {}),
       };
-      return {
-        ...s,
-        ...rotate(s, op.winner, op.stays),
-        history: [...s.history, record],
-        goals: [],
-        scoreA: 0,
-        scoreB: 0,
-        extraMs: 0,
-        lastUndo: null,
-        running: false,
-        endsAt: null,
-        remainingMs: s.minutes * 60_000,
-        undo: [],
-      };
+      return stamp(
+        {
+          ...s,
+          ...rotate(s, op.winner, op.stays),
+          history: [...s.history, record],
+          goals: [],
+          scoreA: 0,
+          scoreB: 0,
+          extraMs: 0,
+          lastUndo: null,
+          running: false,
+          endsAt: null,
+          remainingMs: s.minutes * 60_000,
+          undo: [],
+        },
+        "result",
+        { team: op.winner },
+      );
     }
     case "undo": {
       // Only the last goal / extra-time action can be taken back —
@@ -408,28 +528,40 @@ export function applyOp(prev: TimerState, op: TimerOp, now: number): TimerState 
         const scoreA = last.side === "A" ? nextScore : s.scoreA;
         const scoreB = last.side === "B" ? nextScore : s.scoreB;
         const twoGoals = scoreA >= 2 || scoreB >= 2;
-        return {
-          ...s,
-          scoreA,
-          scoreB,
-          running: twoGoals ? false : s.running,
-          endsAt: twoGoals ? null : s.endsAt,
-          remainingMs: twoGoals ? remainingAt(s, now) : s.remainingMs,
-          lastUndo: null,
-        };
+        return stamp(
+          {
+            ...s,
+            scoreA,
+            scoreB,
+            running: twoGoals ? false : s.running,
+            endsAt: twoGoals ? null : s.endsAt,
+            remainingMs: twoGoals ? remainingAt(s, now) : s.remainingMs,
+            lastUndo: null,
+          },
+          "undo",
+          { team: last.side === "A" ? s.teamA : s.teamB },
+        );
       }
       const addMs = last.minutes * 60_000;
       const remaining = Math.max(0, remainingAt(s, now) - addMs);
-      return {
-        ...s,
-        extraMs: Math.max(0, (s.extraMs ?? 0) - addMs),
-        endsAt: s.running ? now + remaining : s.endsAt,
-        remainingMs: remaining,
-        lastUndo: null,
-      };
+      return stamp(
+        {
+          ...s,
+          extraMs: Math.max(0, (s.extraMs ?? 0) - addMs),
+          endsAt: s.running ? now + remaining : s.endsAt,
+          remainingMs: remaining,
+          lastUndo: null,
+        },
+        "undo",
+        { minutes: last.minutes },
+      );
     }
     case "newDay":
-      return { ...emptyTimer(), minutes: s.minutes, remainingMs: s.minutes * 60_000 };
+      return stamp(
+        { ...emptyTimer(), minutes: s.minutes, remainingMs: s.minutes * 60_000 },
+        "newDay",
+        { clockMs: s.minutes * 60_000 },
+      );
   }
 }
 export function teamStats(s: Pick<TimerCore, "teams" | "history">) {
