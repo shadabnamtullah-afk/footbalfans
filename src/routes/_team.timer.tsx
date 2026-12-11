@@ -4,6 +4,8 @@
 // می‌شود. مرحلهٔ ۲: گل‌شمار مشترک اختیاری (پیش‌فرض خاموش) با
 // توقف خودکار در ۲ گل. مرحلهٔ ۳: ظاهر ظریف روشن — حلقهٔ پیشرفت
 // سبز/نارنجی/قرمز، دکمه‌های ‎+1‎/‎+2‎ دقیقه سمت راست حلقه، نوار
+// اعلام برنده/مساوی وسط بازی ساعت را روی سرور متوقف می‌کند و
+// انتخاب بین همهٔ مدیرها مشترک است؛ Play بازی را ادامه می‌دهد.
 // برگردان و تیم بعدی، سوت پایان در ۲ گل. آیکون‌ها باید با شکل‌شان
 // فهمیده شوند؛ متن کم است و ردیف آیکون‌ها هرگز به‌هم نمی‌ریزد.
 // Server logic lives in src/lib/team/timer.ts + functions.ts and is
@@ -236,9 +238,9 @@ function TimerPage() {
   const [minutesInput, setMinutesInput] = useState(7);
   // پیش‌فرض‌ها با رنگ جایگاه‌ها می‌خوانند: تیم ۱ سبز، تیم ۲ قرمز.
   const [teamInputs, setTeamInputs] = useState(() => [t("تیم سبز", "Team Grün"), t("تیم قرمز", "Team Rot"), "", ""]);
-  // برنده با سه دکمه آیکون‌دار در کارت نتیجه انتخاب می‌شود
-  // ("" = هنوز هیچی، DRAW = مساوی).
-  const [winnerTeam, setWinnerTeam] = useState("");
+  // برنده با سه دکمه آیکون‌دار در کارت نتیجه اعلام می‌شود و انتخاب
+  // در وضعیت مشترک سرور است (state.selectedWinner)، نه محلی: اعلام
+  // برنده/مساوی ساعت را روی همهٔ گوشی‌ها متوقف می‌کند.
   // شیر یا خط، بازی اول مساوی (فقط ۳ تیم): مدیر با سکه تعیین می‌کند
   // کدام تیم در زمین بماند ("" = هنوز انتخاب نشده).
   const [coinTossStay, setCoinTossStay] = useState("");
@@ -368,12 +370,12 @@ function TimerPage() {
   }, [isRunning]);
 
 
-  // با ثبت نتیجه یا عوض‌کردن تایمر، انتخاب برنده بازی قبل
-  // نباید به بازی بعد سرایت کند.
+  // با ثبت نتیجه یا عوض‌کردن تایمر، انتخاب شیر یا خط بازی قبل
+  // نباید به بازی بعد سرایت کند. (انتخاب برنده در سرور است و با
+  // ثبت نتیجه خودش پاک می‌شود.)
   const historyLength = state?.history.length ?? 0;
   const activeTimerId = activeTimer?.id ?? null;
   useEffect(() => {
-    setWinnerTeam("");
     setCoinTossStay("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [historyLength, activeTimerId]);
@@ -507,7 +509,7 @@ function TimerPage() {
             ? state.teamB
             : DRAW
         : "";
-  const effectiveWinner = twoGoalTeam || winnerTeam || scoreWinner;
+  const effectiveWinner = twoGoalTeam || state.selectedWinner || scoreWinner;
   const winnerName = effectiveWinner === DRAW ? null : effectiveWinner || null;
   // شیر یا خط، بازی اول مساوی (فقط ۳ تیم): تا مدیر با سکه تعیین نکند
   // کدام تیم بماند، نتیجه ثبت نمی‌شود.
@@ -559,10 +561,16 @@ function TimerPage() {
           : `${t("گل", "Tor")} ${lastAction.team ?? ""}`
         : lastAction.kind === "addTime"
           ? `${t("وقت اضافه", "Extrazeit")} +${lastAction.minutes ?? ""} ${t("دقیقه", "Min.")}`
-          : lastAction.kind === "result"
-            ? lastAction.team === DRAW
-              ? t("ثبت مساوی", "Unentschieden gespeichert")
-              : `${t("ثبت نتیجه — برنده", "Ergebnis gespeichert — Gewinner")} ${lastAction.team ?? ""}`
+          : lastAction.kind === "selectWinner"
+            ? !lastAction.team
+              ? t("انتخاب نتیجه برداشته شد", "Ergebnis-Auswahl aufgehoben")
+              : lastAction.team === DRAW
+                ? t("مساوی اعلام شد", "Unentschieden erklärt")
+                : `${t("برنده اعلام شد:", "Sieger erklärt:")} ${lastAction.team}`
+            : lastAction.kind === "result"
+              ? lastAction.team === DRAW
+                ? t("ثبت مساوی", "Unentschieden gespeichert")
+                : `${t("ثبت نتیجه — برنده", "Ergebnis gespeichert — Gewinner")} ${lastAction.team ?? ""}`
             : lastAction.kind === "start"
               ? t("شروع بازی", "Spiel gestartet")
               : lastAction.kind === "pause"
@@ -1446,7 +1454,6 @@ function TimerPage() {
                     // یک ضربه در ۰۰:۰۰: ریست به مدت کامل + شروع فوری.
                     // انتخاب برنده بازی قبل نباید بماند.
                     warmUpTorch();
-                    setWinnerTeam("");
                     runOp({ op: "restart" });
                     return;
                   }
@@ -1517,10 +1524,12 @@ function TimerPage() {
                       isWinner ? "bg-amber-400 hover:bg-amber-500 text-amber-950 border-amber-400" : ""
                     }`}
                     aria-pressed={isWinner}
-                    disabled={!!twoGoalTeam && !isWinner}
+                    disabled={cmd.isPending || !gameStarted || (!!twoGoalTeam && !isWinner)}
                     onClick={() => {
-                      triggerHapticFeedback();
-                      setWinnerTeam(isWinner ? "" : team);
+                      // اعلام برنده ساعت را روی سرور متوقف می‌کند؛
+                      // زدن دوباره انتخاب را برمی‌دارد (ساعت متوقف
+                      // می‌ماند، Play ادامه می‌دهد).
+                      runOp({ op: "selectWinner", winner: state.selectedWinner === team ? "" : team });
                     }}
                   >
                     <Trophy className="w-4 h-4 shrink-0" />
@@ -1537,10 +1546,12 @@ function TimerPage() {
                         effectiveWinner === DRAW ? "bg-amber-400 hover:bg-amber-500 text-amber-950 border-amber-400" : ""
                       }`}
                       aria-pressed={effectiveWinner === DRAW}
-                      disabled={!!twoGoalTeam}
+                      disabled={cmd.isPending || !gameStarted || !!twoGoalTeam}
                       onClick={() => {
-                        triggerHapticFeedback();
-                        setWinnerTeam(effectiveWinner === DRAW ? "" : DRAW);
+                        runOp({
+                          op: "selectWinner",
+                          winner: state.selectedWinner === DRAW ? "" : DRAW,
+                        });
                       }}
                     >
                       <Scale className="w-4 h-4 shrink-0" />

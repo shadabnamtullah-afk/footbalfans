@@ -15,7 +15,7 @@ export type TimerLastAction = {
   kind:
     | "configure" | "start" | "pause" | "resetClock" | "restart"
     | "testMode" | "goalCounter" | "score" | "addTime" | "goal"
-    | "result" | "undo" | "newDay";
+    | "result" | "undo" | "newDay" | "selectWinner";
   at: number;
   clockMs: number;
   /** Team the action was about (goal team / result winner), if any. */
@@ -42,7 +42,10 @@ export type GameRecord = {
  * never undoable. */
 export type TimerUndoAction =
   | { kind: "score"; side: "A" | "B"; delta: 1 | -1 }
-  | { kind: "addTime"; minutes: 1 | 2 };
+  | { kind: "addTime"; minutes: 1 | 2 }
+  // Declaring a winner/draw stops the clock; undo restores the
+  // previous selection and resumes if the clock was running.
+  | { kind: "selectWinner"; prevWinner: string | null; wasRunning: boolean };
 export type TimerCore = {
   /** Test mode: goals/wins in this timer never count for leaderboard or Futsal Pass. */
   testMode: boolean;
@@ -70,6 +73,10 @@ export type TimerCore = {
   lastUndo: TimerUndoAction | null;
   /** Last important action + who did it (step 4), or null. */
   lastAction: TimerLastAction | null;
+  /** Declared outcome (team name or DRAW) shared by all admins.
+   * Selecting it stops the clock server-side; pressing Play resumes
+   * the game and clears it. Null = nothing declared yet. */
+  selectedWinner: string | null;
 };
 export type TimerState = TimerCore & { undo: TimerCore[] };
 export const DRAW = "DRAW";
@@ -102,6 +109,8 @@ export const timerOpSchema = z.discriminatedUnion("op", [
     op: z.literal("addTime"),
     minutes: z.union([z.literal(1), z.literal(2)]),
   }),
+  // Declare winner/draw ("" clears the declaration). Stops the clock.
+  z.object({ op: z.literal("selectWinner"), winner: z.string() }),
   z.object({ op: z.literal("goal"), goal: goalSchema }),
   z.object({ op: z.literal("undo") }),
   z.object({ op: z.literal("newDay") }),
@@ -127,6 +136,7 @@ export function emptyTimer(): TimerState {
     extraMs: 0,
     lastUndo: null,
     lastAction: null,
+    selectedWinner: null,
     undo: [],
   };
 }
@@ -153,6 +163,17 @@ export function normalizeTimerState(raw: unknown): TimerState {
       return { kind: "score", side: u.side, delta: u.delta };
     if (u.kind === "addTime" && (u.minutes === 1 || u.minutes === 2))
       return { kind: "addTime", minutes: u.minutes };
+    const sel = u as { kind?: string; prevWinner?: unknown; wasRunning?: unknown };
+    if (
+      sel.kind === "selectWinner" &&
+      (sel.prevWinner === null || typeof sel.prevWinner === "string") &&
+      typeof sel.wasRunning === "boolean"
+    )
+      return {
+        kind: "selectWinner",
+        prevWinner: sel.prevWinner as string | null,
+        wasRunning: sel.wasRunning,
+      };
     return null;
   };
   const actor = (v: unknown): TimerActor | undefined => {
@@ -163,7 +184,7 @@ export function normalizeTimerState(raw: unknown): TimerState {
   };
   const lastAction = (v: unknown): TimerLastAction | null => {
     const a = (v ?? {}) as Partial<TimerLastAction>;
-    const kinds = ["configure","start","pause","resetClock","restart","testMode","goalCounter","score","addTime","goal","result","undo","newDay"];
+    const kinds = ["configure","start","pause","resetClock","restart","testMode","goalCounter","score","addTime","goal","result","undo","newDay","selectWinner"];
     if (typeof a.actorId !== "string" || !a.actorId) return null;
     if (typeof a.actorName !== "string" || !a.actorName) return null;
     if (!kinds.includes(a.kind as string)) return null;
@@ -202,6 +223,11 @@ export function normalizeTimerState(raw: unknown): TimerState {
     extraMs: extra(c.extraMs),
     lastUndo: undoAction(c.lastUndo),
     lastAction: lastAction(c.lastAction),
+    // Only a real declared outcome survives: DRAW or a team on the pitch.
+    selectedWinner:
+      c.selectedWinner === DRAW || c.selectedWinner === c.teamA || c.selectedWinner === c.teamB
+        ? (c.selectedWinner as string)
+        : null,
   });
   return {
     ...coreFields(s),
@@ -340,7 +366,18 @@ export function applyOp(
       // A 2-goal finish stays stopped until the score is corrected
       // below 2 (or the result is saved) — no resuming past the end.
       if (s.goalCounter && (s.scoreA >= 2 || s.scoreB >= 2)) return s;
-      return stamp({ ...s, running: true, endsAt: now + remainingAt(s, now) }, "start");
+      // Pressing Play after declaring an outcome means "mistake, game
+      // continues": resume the clock and clear the declaration.
+      return stamp(
+        {
+          ...s,
+          running: true,
+          endsAt: now + remainingAt(s, now),
+          selectedWinner: null,
+          lastUndo: s.lastUndo?.kind === "selectWinner" ? null : s.lastUndo,
+        },
+        "start",
+      );
     case "pause":
       if (!s.running) return s;
       return stamp(
@@ -358,6 +395,7 @@ export function applyOp(
           scoreB: 0,
           extraMs: 0,
           lastUndo: null,
+          selectedWinner: null,
         },
         "resetClock",
       );
@@ -375,6 +413,7 @@ export function applyOp(
           scoreB: 0,
           extraMs: 0,
           lastUndo: null,
+          selectedWinner: null,
         },
         "restart",
       );
@@ -391,6 +430,7 @@ export function applyOp(
           scoreA: op.on ? s.scoreA : 0,
           scoreB: op.on ? s.scoreB : 0,
           lastUndo: null,
+          selectedWinner: null,
         },
         "goalCounter",
         { on: op.on },
@@ -423,6 +463,7 @@ export function applyOp(
           running: twoGoals ? false : s.running,
           endsAt: twoGoals ? null : s.endsAt,
           remainingMs: twoGoals ? remaining : s.remainingMs,
+          selectedWinner: null,
           lastUndo: { kind: "score", side: op.side, delta: op.delta },
         },
         "score",
@@ -450,6 +491,43 @@ export function applyOp(
         },
         "addTime",
         { minutes: op.minutes },
+      );
+    }
+    case "selectWinner": {
+      if (!s.teams.length) throw new Error("teams");
+      if (op.winner !== "" && op.winner !== DRAW && op.winner !== s.teamA && op.winner !== s.teamB)
+        throw new Error("winner");
+      const remaining = remainingAt(s, now);
+      const started =
+        s.running || remaining < totalDurationMs(s) || s.scoreA + s.scoreB > 0;
+      // Declaring an outcome only makes sense once the game has
+      // started (or at 00:00, which counts as started). Before that
+      // it must not stop or start anything.
+      if (!started) throw new Error("notStarted");
+      const nextWinner = op.winner === "" ? null : op.winner;
+      // Re-selecting the same outcome while already stopped: no-op,
+      // no restamp. (If somehow still running, fall through and stop.)
+      if (nextWinner === (s.selectedWinner ?? null) && !s.running) return s;
+      // THE fix: declaring winner/draw freezes the clock on the
+      // server, so it stops on every phone at the same moment.
+      // Clearing the declaration keeps the clock stopped; Play
+      // resumes the game. Undo restores the previous declaration
+      // and resumes if the clock was running.
+      return stamp(
+        {
+          ...s,
+          selectedWinner: nextWinner,
+          running: false,
+          endsAt: null,
+          remainingMs: remaining,
+          lastUndo: {
+            kind: "selectWinner",
+            prevWinner: s.selectedWinner ?? null,
+            wasRunning: s.running,
+          },
+        },
+        "selectWinner",
+        { team: op.winner, clockMs: remaining },
       );
     }
     case "goal":
@@ -482,6 +560,10 @@ export function applyOp(
       } else if (remaining > 0 && !(op.earlyWin && started)) {
         throw new Error("notFinished");
       }
+      // A declared outcome is shared state: a save must match it, so a
+      // second admin with a stale screen cannot save a different result.
+      if (s.selectedWinner && op.winner !== s.selectedWinner)
+        throw new Error("selectionMismatch");
       const record: GameRecord = {
         n: s.history.length + 1,
         teamA: s.teamA,
@@ -506,6 +588,7 @@ export function applyOp(
           scoreB: 0,
           extraMs: 0,
           lastUndo: null,
+          selectedWinner: null,
           running: false,
           endsAt: null,
           remainingMs: s.minutes * 60_000,
@@ -540,6 +623,25 @@ export function applyOp(
           },
           "undo",
           { team: last.side === "A" ? s.teamA : s.teamB },
+        );
+      }
+      if (last.kind === "selectWinner") {
+        const remaining = remainingAt(s, now);
+        // Restore the previous declaration; resume only if declaring
+        // had stopped a running clock and time is left.
+        const resume = last.wasRunning && remaining > 0 &&
+          !(s.goalCounter && (s.scoreA >= 2 || s.scoreB >= 2));
+        return stamp(
+          {
+            ...s,
+            selectedWinner: last.prevWinner,
+            running: resume,
+            endsAt: resume ? now + remaining : null,
+            remainingMs: remaining,
+            lastUndo: null,
+          },
+          "undo",
+          { team: last.prevWinner ?? "" },
         );
       }
       const addMs = last.minutes * 60_000;
