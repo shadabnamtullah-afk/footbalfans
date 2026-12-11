@@ -379,14 +379,15 @@ function FutsalPassCardView({
                   <strong className="futsal-pass-rating-score">
                     {data.totalEndorsements}
                   </strong>{" "}
-                  Endorsements / تأییدها
+                  Endorsements
                 </span>
+                <span className="futsal-pass-rating-fa">تأییدها</span>
               </div>
               <div className="futsal-pass-stars" dir="ltr">
                 {[0, 1, 2, 3, 4].map((i) => (
                   <Star
                     key={i}
-                    size={15}
+                    size={13}
                     fill={i < starsFilled ? "#FBBF24" : "none"}
                     color="#FBBF24"
                   />
@@ -440,7 +441,11 @@ function FutsalPassCardView({
                   </div>
                 </>
               ) : (
-                <p className="futsal-pass-form-empty">No matches yet / هنوز بازی نیست</p>
+                <p className="futsal-pass-form-empty">
+                  {data.matches > 0
+                    ? "No timer form yet / هنوز فرم تایمری نیست"
+                    : "No matches yet / هنوز بازی نیست"}
+                </p>
               )}
             </div>
 
@@ -642,42 +647,41 @@ function PortraitColumn({
         }}
       >
         <div className="futsal-pass-shield" aria-hidden="true">
-          <svg viewBox="0 0 160 437" fill="none" preserveAspectRatio="none">
+          <svg viewBox="0 0 160 340" fill="none" preserveAspectRatio="none">
             <defs>
-              <radialGradient id="shieldFill" cx="50%" cy="26%" r="78%">
-                <stop offset="0%" stopColor="#FBBF24" stopOpacity="0.24" />
-                <stop offset="42%" stopColor="#10B981" stopOpacity="0.15" />
-                <stop offset="74%" stopColor="#0F766E" stopOpacity="0.16" />
-                <stop offset="100%" stopColor="#070B14" stopOpacity="0.82" />
-              </radialGradient>
+              <linearGradient id="shieldFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#FBBF24" stopOpacity="0.20" />
+                <stop offset="38%" stopColor="#10B981" stopOpacity="0.13" />
+                <stop offset="72%" stopColor="#0F766E" stopOpacity="0.09" />
+                <stop offset="100%" stopColor="#070B14" stopOpacity="0.05" />
+              </linearGradient>
               <linearGradient id="shieldStroke" x1="1" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#FDE68A" stopOpacity="0.95" />
-                <stop offset="34%" stopColor="#F59E0B" stopOpacity="0.72" />
-                <stop offset="66%" stopColor="#2DD4BF" stopOpacity="0.66" />
-                <stop offset="100%" stopColor="#10B981" stopOpacity="0.55" />
+                <stop offset="0%" stopColor="#FDE68A" stopOpacity="0.9" />
+                <stop offset="38%" stopColor="#F59E0B" stopOpacity="0.62" />
+                <stop offset="72%" stopColor="#2DD4BF" stopOpacity="0.58" />
+                <stop offset="100%" stopColor="#10B981" stopOpacity="0.42" />
               </linearGradient>
             </defs>
             <path
-              d="M80 4 L146 40 Q154 45 154 56 V318 Q154 329 146 334 L80 433 L14 334 Q6 329 6 318 V56 Q6 45 14 40 Z"
+              d="M80 5 L128 20 Q150 27 150 50 V248 Q150 292 116 318 Q92 336 80 336 Q68 336 44 318 Q10 292 10 248 V50 Q10 27 32 20 Z"
               fill="url(#shieldFill)"
               stroke="url(#shieldStroke)"
-              strokeWidth="1.4"
+              strokeWidth="1.3"
               strokeLinejoin="round"
             />
             <path
-              d="M80 16 L140 49 Q146 53 146 62 V312 Q146 321 140 325 L80 418 L20 325 Q14 321 14 312 V62 Q14 53 20 49 Z"
+              d="M80 15 L124 29 Q141 35 141 54 V244 Q141 284 112 308 Q90 325 80 325 Q70 325 48 308 Q19 284 19 244 V54 Q19 35 36 29 Z"
               fill="none"
               stroke="url(#shieldStroke)"
-              strokeOpacity="0.28"
+              strokeOpacity="0.24"
               strokeWidth="0.8"
               strokeLinejoin="round"
             />
-            <circle cx="34" cy="72" r="1.5" fill="#FDE68A" opacity="0.8" />
-            <circle cx="126" cy="58" r="1.2" fill="#FDE68A" opacity="0.7" />
-            <circle cx="118" cy="190" r="1" fill="#A7F3D0" opacity="0.65" />
-            <circle cx="28" cy="240" r="1.1" fill="#A7F3D0" opacity="0.55" />
-            <circle cx="96" cy="34" r="0.9" fill="#FFFFFF" opacity="0.75" />
-            <circle cx="52" cy="350" r="1" fill="#6EE7B7" opacity="0.5" />
+            <circle cx="38" cy="62" r="1.4" fill="#FDE68A" opacity="0.75" />
+            <circle cx="122" cy="52" r="1.1" fill="#FDE68A" opacity="0.65" />
+            <circle cx="116" cy="168" r="1" fill="#A7F3D0" opacity="0.6" />
+            <circle cx="34" cy="210" r="1" fill="#A7F3D0" opacity="0.5" />
+            <circle cx="94" cy="30" r="0.9" fill="#FFFFFF" opacity="0.7" />
           </svg>
         </div>
 
