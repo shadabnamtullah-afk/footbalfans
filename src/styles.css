@@ -1787,16 +1787,41 @@
   background: rgba(51, 65, 85, 0.8);
 }
 
+.futsal-pass-share.whatsapp {
+  width: 40px;
+  height: 40px;
+  background: #22c55e;
+  border: none;
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(34, 197, 94, 0.4);
+}
+
+.futsal-pass-share.whatsapp:hover {
+  background: #16a34a;
+}
+
 .futsal-pass-title {
   text-align: center;
+  min-width: 0;
 }
 
 .futsal-pass-title strong {
   display: block;
-  font-size: 1.35rem;
-  font-weight: 700;
-  letter-spacing: 0.01em;
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
   color: #ffffff;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.futsal-pass-subtitle {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: #94a3b8;
+  margin-top: 2px;
 }
 
 /* Split Layout */
@@ -1940,7 +1965,7 @@
   font-weight: 700;
 }
 
-/* Minimal 2x2 Stat Grid (Borderless) */
+/* Glass 2x2 Stat Grid */
 .futsal-pass-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1948,7 +1973,11 @@
 }
 
 .futsal-pass-stat {
-  background: rgba(15, 23, 42, 0.55);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   border-radius: 14px;
   padding: 11px 8px;
   text-align: center;
@@ -1970,7 +1999,7 @@
   font-weight: 500;
 }
 
-/* Sleek Linear Skill Bars */
+/* Thick Skill Bars with Endorsement Count Badge */
 .futsal-pass-skills {
   display: flex;
   flex-direction: column;
@@ -2005,6 +2034,22 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.futsal-pass-skill-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 7px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  font-size: 0.66rem;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
 }
 
 .futsal-pass-skill-check {
@@ -2018,7 +2063,7 @@
 
 .futsal-pass-bar {
   width: 100%;
-  height: 5px;
+  height: 8px;
   background: rgba(30, 41, 59, 0.85);
   border-radius: 999px;
   overflow: hidden;
@@ -2030,13 +2075,19 @@
   transition: width 0.35s ease;
 }
 
-/* Borderless Centered Rating & Stars */
+/* Glass Centered Rating & Stars */
 .futsal-pass-rating {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 3px;
-  padding: 4px 0;
+  padding: 12px 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
 }
 
 .futsal-pass-rating-score {
@@ -2057,12 +2108,18 @@
   gap: 3px;
 }
 
-/* Borderless Last 5 Matches */
+/* Glass Last 5 Matches */
 .futsal-pass-form {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding-top: 2px;
+  padding: 12px 10px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
 }
 
 .futsal-pass-badges {

@@ -8,6 +8,7 @@ import {
   MessageCircle,
   Pencil,
   Star,
+  ThumbsUp,
   TrendingUp,
   Upload,
   UserRound,
@@ -128,15 +129,16 @@ export function FutsalPassCard({ playerId }: { playerId: string }) {
             <ChevronLeft size={20} />
           </Link>
           <div className="futsal-pass-title">
-            <strong>{data.player.full_name}</strong>
+            <strong>{data.player.full_name.toUpperCase()}</strong>
+            <span className="futsal-pass-subtitle">FUTSAL PASS</span>
           </div>
           <button
             type="button"
             onClick={shareWhatsApp}
-            className="futsal-pass-share"
+            className="futsal-pass-share whatsapp"
             aria-label={t("اشتراک در واتساپ", "Über WhatsApp teilen")}
           >
-            <MessageCircle size={18} />
+            <MessageCircle size={19} />
           </button>
         </header>
 
@@ -210,6 +212,18 @@ export function FutsalPassCard({ playerId }: { playerId: string }) {
                       <span className="futsal-pass-skill-name">
                         {skillLabel(e.skill, t)}
                         {e.mine && <Check size={12} className="futsal-pass-skill-check" />}
+                        <span
+                          className="futsal-pass-skill-count"
+                          style={{ color: STRENGTH_COLORS[e.skill] }}
+                          dir="ltr"
+                          aria-label={t(
+                            `${e.count} تایید`,
+                            `${e.count} Bestätigungen`,
+                          )}
+                        >
+                          <ThumbsUp size={10} />
+                          {fa(e.count)}
+                        </span>
                       </span>
                       <span
                         className="futsal-pass-skill-pct"
