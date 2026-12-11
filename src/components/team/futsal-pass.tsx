@@ -477,9 +477,9 @@ function PortraitColumn({
   );
 }
 
-async function compressImage(file: File, removeBg: boolean): Promise<{ blob: Blob; ext: string; bgFailed: boolean }> {
+async function resizeToJpeg(file: File, maxW: number, maxH: number): Promise<Blob> {
   const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 600 / bitmap.width, 950 / bitmap.height);
+  const scale = Math.min(1, maxW / bitmap.width, maxH / bitmap.height);
   const w = Math.max(1, Math.round(bitmap.width * scale));
   const h = Math.max(1, Math.round(bitmap.height * scale));
   const canvas = document.createElement("canvas");
@@ -489,29 +489,56 @@ async function compressImage(file: File, removeBg: boolean): Promise<{ blob: Blo
   if (!ctx) throw new Error("canvas");
   ctx.drawImage(bitmap, 0, 0, w, h);
   bitmap.close();
-
-  const compressed = await new Promise<Blob | null>((resolve) =>
+  const blob = await new Promise<Blob | null>((resolve) =>
     canvas.toBlob(resolve, "image/jpeg", 0.88),
   );
-  if (!compressed) throw new Error("compress");
+  if (!blob) throw new Error("compress");
+  return blob;
+}
+
+async function cutoutWithTimeout(
+  input: Blob,
+  model: "medium" | "small",
+  device: "cpu" | undefined,
+  timeoutMs: number,
+): Promise<Blob> {
+  return Promise.race([
+    (async () => {
+      const { removeBackground } = await import("@imgly/background-removal");
+      return (await removeBackground(input, {
+        model,
+        ...(device ? { device } : {}),
+        output: { format: "image/png", quality: 0.92 },
+      })) as Blob;
+    })(),
+    new Promise<never>((_resolve, reject) =>
+      setTimeout(() => reject(new Error("bg-timeout")), timeoutMs),
+    ),
+  ]);
+}
+
+async function compressImage(file: File, removeBg: boolean): Promise<{ blob: Blob; ext: string; bgFailed: boolean }> {
+  const compressed = await resizeToJpeg(file, 600, 950);
   if (!removeBg) return { blob: compressed, ext: "jpg", bgFailed: false };
 
   try {
-    const cutout = await Promise.race([
-      (async () => {
-        const { removeBackground } = await import("@imgly/background-removal");
-        return (await removeBackground(compressed, {
-          model: "medium",
-          output: { format: "image/png", quality: 0.92 },
-        })) as Blob;
-      })(),
-      new Promise<never>((_resolve, reject) =>
-        setTimeout(() => reject(new Error("bg-timeout")), 45_000),
-      ),
-    ]);
+    // Medium model first: it is phone-confirmed working and gives the cleanest edges.
+    const cutout = await cutoutWithTimeout(compressed, "medium", undefined, 45_000);
     return { blob: cutout, ext: "png", bgFailed: false };
-  } catch {
-    return { blob: compressed, ext: "jpg", bgFailed: true }; // Caller shows a visible notice.
+  } catch (err) {
+    // A timeout does not cancel the running model, so do not start a second
+    // model on top of it (memory pressure on iOS). Show the notice instead.
+    if (err instanceof Error && err.message === "bg-timeout") {
+      return { blob: compressed, ext: "jpg", bgFailed: true };
+    }
+    try {
+      // Fallback for weaker phones: small model on CPU with a smaller input.
+      const smaller = await resizeToJpeg(file, 480, 760);
+      const cutout = await cutoutWithTimeout(smaller, "small", "cpu", 45_000);
+      return { blob: cutout, ext: "png", bgFailed: false };
+    } catch {
+      return { blob: compressed, ext: "jpg", bgFailed: true }; // Caller shows a visible notice.
+    }
   }
 }
 
@@ -619,7 +646,11 @@ function EditPassDrawer({
         )}
         <label className="futsal-pass-upload">
           <Upload size={16} />
-          {busy ? t("در حال برش و بارگذاری…", "Wird freigestellt…") : t("انتخاب عکس سرتاپا", "Ganzkörperfoto wählen")}
+          {busy
+            ? removeBg
+              ? t("در حال برش و بارگذاری…", "Wird freigestellt…")
+              : t("در حال بارگذاری…", "Wird hochgeladen…")
+            : t("انتخاب عکس سرتاپا", "Ganzkörperfoto wählen")}
           <input
             type="file"
             accept="image/jpeg,image/png,image/webp"

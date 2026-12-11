@@ -2193,9 +2193,9 @@
 .futsal-pass-field select {
   padding: 8px 10px;
   border-radius: 8px;
-  background: #0f172a;
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  color: #f8fafc;
+  background: var(--muted);
+  border: 1px solid var(--border);
+  color: var(--foreground);
 }
 
 .futsal-pass-strength-picker {
@@ -2210,9 +2210,9 @@
   gap: 4px;
   padding: 5px 10px;
   border-radius: 999px;
-  border: 1px solid rgba(148, 163, 184, 0.25);
-  background: rgba(15, 23, 42, 0.6);
-  color: #cbd5e1;
+  border: 1px solid var(--border);
+  background: var(--muted);
+  color: var(--foreground);
   font-size: 0.78rem;
   cursor: pointer;
 }
