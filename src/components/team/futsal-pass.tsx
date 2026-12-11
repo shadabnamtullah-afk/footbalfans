@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -25,9 +31,11 @@ import {
   STRENGTH_COLORS,
   STRENGTH_KEYS,
   getPassUploadUrl,
+  getPublicFutsalPass,
   toggleEndorsement,
   updateFutsalPass,
   type FutsalPassData,
+  type PublicFutsalPassData,
   type FutsalPosition,
   type PreferredFoot,
   type StrengthKey,
@@ -71,14 +79,108 @@ function skillLabel(key: StrengthKey, t: (fa: string, de: string) => string) {
   return t(faL, deL);
 }
 
+// Normalized card data for both the member view and the public guest view.
+type PassViewData = {
+  player: {
+    id: string;
+    full_name: string;
+    avatar_url: string | null;
+    isCutout: boolean;
+    jersey_number: number | null;
+    futsal_position: FutsalPosition;
+    preferred_foot: PreferredFoot;
+  };
+  goals: number;
+  matches: number;
+  goalsPerMatch: string;
+  form: FutsalPassData["form"];
+  endorsements: { skill: StrengthKey; count: number; mine: boolean }[];
+  totalEndorsements: number;
+};
+
+function toViewData(data: FutsalPassData): PassViewData {
+  return {
+    ...data,
+    player: {
+      ...data.player,
+      isCutout: !!data.player.avatar_path && /\.png$/i.test(data.player.avatar_path),
+    },
+  };
+}
+
+function publicToViewData(data: PublicFutsalPassData): PassViewData {
+  return {
+    ...data,
+    endorsements: data.endorsements.map((e) => ({ ...e, mine: false })),
+  };
+}
+
 export function FutsalPassCard({ playerId }: { playerId: string }) {
+  const { data } = useSuspenseQuery(passOptions(playerId));
+  return (
+    <FutsalPassCardView
+      playerId={playerId}
+      data={toViewData(data)}
+      memberData={data}
+      isOwner={data.meId === data.player.id}
+      guest={false}
+    />
+  );
+}
+
+// Public guest card (WhatsApp share link): read-only, no login needed.
+export function FutsalPassPublicPage({ playerId }: { playerId: string }) {
+  const t = useT();
+  const { data, error } = useQuery({
+    queryKey: ["pass-public", playerId],
+    queryFn: () => getPublicFutsalPass({ data: { playerId } }),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    retry: 1,
+  });
+  if (error)
+    return (
+      <div className="futsal-pass">
+        <div className="futsal-pass-form">
+          <p>
+            {localizeError(error instanceof Error ? error : null) ??
+              t("بازیکن پیدا نشد.", "Spieler:in nicht gefunden.")}
+          </p>
+          <Link to="/" className="futsal-pass-back-link">
+            {t("بازگشت به خانه", "Zur Startseite")}
+          </Link>
+        </div>
+      </div>
+    );
+  if (!data) return <PassLoading />;
+  return (
+    <FutsalPassCardView
+      playerId={playerId}
+      data={publicToViewData(data)}
+      isOwner={false}
+      guest
+    />
+  );
+}
+
+function FutsalPassCardView({
+  playerId,
+  data,
+  memberData,
+  isOwner,
+  guest,
+}: {
+  playerId: string;
+  data: PassViewData;
+  memberData?: FutsalPassData;
+  isOwner: boolean;
+  guest: boolean;
+}) {
   const t = useT();
   const qc = useQueryClient();
-  const { data } = useSuspenseQuery(passOptions(playerId));
-  const isOwner = data.meId === data.player.id;
   const [editOpen, setEditOpen] = useState(false);
   const goldAura = data.form.wins >= 3 || data.form.goalsLast5 >= 5;
-  const isCutout = !!data.player.avatar_path && /\.png$/i.test(data.player.avatar_path);
+  const isCutout = data.player.isCutout;
 
   const endorse = useMutation({
     mutationFn: (skill: StrengthKey) =>
@@ -109,7 +211,7 @@ export function FutsalPassCard({ playerId }: { playerId: string }) {
 
   function shareWhatsApp() {
     const origin = window.location.origin;
-    const url = `${origin}/pass/${data.player.id}`;
+    const url = `${origin}/p/${data.player.id}`;
     const msg = t(
       `فوتسال پاس ${data.player.full_name} — ${data.goals} گل در ${data.matches} بازی. ببین: ${url}`,
       `Futsal-Pass von ${data.player.full_name} — ${data.goals} Tore in ${data.matches} Spielen. Ansehen: ${url}`,
@@ -125,7 +227,11 @@ export function FutsalPassCard({ playerId }: { playerId: string }) {
     <div className="futsal-pass">
       <div className="futsal-pass-inner">
         <header className="futsal-pass-header">
-          <Link to="/overview" className="futsal-pass-back" aria-label={t("بازگشت", "Zurück")}>
+          <Link
+            to={guest ? "/" : "/overview"}
+            className="futsal-pass-back"
+            aria-label={t("بازگشت", "Zurück")}
+          >
             <ChevronLeft size={20} />
           </Link>
           <div className="futsal-pass-title">
@@ -186,7 +292,7 @@ export function FutsalPassCard({ playerId }: { playerId: string }) {
 
             <div className="futsal-pass-skills">
               {data.endorsements.map((e) => {
-                const interactive = !isOwner;
+                const interactive = !isOwner && !guest;
                 return (
                   <div
                     key={e.skill}
@@ -203,9 +309,9 @@ export function FutsalPassCard({ playerId }: { playerId: string }) {
                     }}
                     className={`futsal-pass-skill${interactive ? " interactive" : ""}${e.mine ? " endorsed" : ""}`}
                     title={
-                      isOwner
-                        ? undefined
-                        : t("برای تایید این مهارت لمس کنید", "Tippen zum Bestätigen")
+                      interactive
+                        ? t("برای تایید این مهارت لمس کنید", "Tippen zum Bestätigen")
+                        : undefined
                     }
                   >
                     <div className="futsal-pass-skill-top">
@@ -310,11 +416,11 @@ export function FutsalPassCard({ playerId }: { playerId: string }) {
           </div>
         </div>
 
-        {isOwner && (
+        {isOwner && memberData && (
           <EditPassDrawer
             open={editOpen}
             onClose={() => setEditOpen(false)}
-            data={data}
+            data={memberData}
             onSaved={() => {
               setEditOpen(false);
               qc.invalidateQueries({ queryKey: ["pass", playerId] });
@@ -362,14 +468,49 @@ function PortraitColumn({
   const ref = useRef<HTMLDivElement>(null);
   const t = useT();
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, px: 0, py: 0, sx: 50, sy: 50 });
-  const [gyroOn, setGyroOn] = useState(false);
+  // 3D motion is ON by default; the toggle button below can turn it off and
+  // that choice is remembered on this device.
+  const [gyroOn, setGyroOn] = useState(true);
   const [gyroAvailable, setGyroAvailable] = useState(false);
+  const gyroPermitted = useRef(false);
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof DeviceOrientationEvent === "undefined") return;
-    setGyroAvailable(true);
-    const handler = (e: DeviceOrientationEvent) => {
-      if (e.gamma == null || e.beta == null) return;
+    if (navigator.maxTouchPoints > 0) setGyroAvailable(true);
+    try {
+      if (window.localStorage.getItem("futsal-pass-gyro") === "off") setGyroOn(false);
+    } catch {
+      // Storage unavailable — keep the default (on).
+    }
+    const doe = DeviceOrientationEvent as unknown as {
+      requestPermission?: () => Promise<string>;
+    };
+    // No permission API (Android/desktop): sensor events flow right away.
+    if (typeof doe.requestPermission !== "function") gyroPermitted.current = true;
+  }, []);
+
+  function persistGyro(on: boolean) {
+    try {
+      window.localStorage.setItem("futsal-pass-gyro", on ? "on" : "off");
+    } catch {
+      // Ignore storage failures; the toggle still works for this visit.
+    }
+  }
+
+  // Gyro tilt while enabled and this page is open. Events are coalesced to
+  // one state update per animation frame, paused while the tab is hidden,
+  // and skipped entirely when the user prefers reduced motion. On iOS the
+  // sensor only starts after permission, requested on the first tap.
+  useEffect(() => {
+    if (!gyroOn || typeof window === "undefined") return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let raf = 0;
+    let pending: DeviceOrientationEvent | null = null;
+    const apply = () => {
+      raf = 0;
+      const e = pending;
+      pending = null;
+      if (!e || e.gamma == null || e.beta == null || document.hidden) return;
       const rx = Math.max(-12, Math.min(12, (e.beta - 45) / 3.5));
       const ry = Math.max(-14, Math.min(14, e.gamma / 3.5));
       setTilt({
@@ -381,13 +522,21 @@ function PortraitColumn({
         sy: 50 + (e.beta - 45) * 1.2,
       });
     };
+    const handler = (e: DeviceOrientationEvent) => {
+      pending = e;
+      if (!raf) raf = requestAnimationFrame(apply);
+    };
     window.addEventListener("deviceorientation", handler);
-    return () => window.removeEventListener("deviceorientation", handler);
-  }, []);
+    return () => {
+      window.removeEventListener("deviceorientation", handler);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [gyroOn]);
 
   function onPointerMove(e: ReactPointerEvent<HTMLDivElement>) {
     const el = ref.current;
-    if (!el) return;
+    if (!el || !gyroOn) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const r = el.getBoundingClientRect();
     const nx = (e.clientX - r.left) / r.width;
     const ny = (e.clientY - r.top) / r.height;
@@ -407,19 +556,32 @@ function PortraitColumn({
     setTilt({ rx: 0, ry: 0, px: 0, py: 0, sx: 50, sy: 50 });
   }
 
-  async function enableGyro() {
+  async function requestGyroPermission() {
+    if (gyroPermitted.current) return;
     try {
       const doe = DeviceOrientationEvent as unknown as {
         requestPermission?: () => Promise<string>;
       };
       if (typeof doe.requestPermission === "function") {
         const res = await doe.requestPermission();
-        if (res === "granted") setGyroOn(true);
+        if (res === "granted") gyroPermitted.current = true;
       } else {
-        setGyroOn(true);
+        gyroPermitted.current = true;
       }
     } catch {
-      // Fallback to pointer tilt
+      // Permission denied/unavailable — pointer tilt still works.
+    }
+  }
+
+  async function toggleGyro() {
+    if (gyroOn) {
+      setGyroOn(false);
+      persistGyro(false);
+      resetTilt();
+    } else {
+      setGyroOn(true);
+      persistGyro(true);
+      await requestGyroPermission();
     }
   }
 
@@ -435,6 +597,9 @@ function PortraitColumn({
         }}
         onPointerMove={onPointerMove}
         onPointerLeave={resetTilt}
+        onPointerDown={() => {
+          if (gyroOn) void requestGyroPermission();
+        }}
       >
         <div className="futsal-pass-shield" aria-hidden="true">
           <svg viewBox="0 0 120 260" fill="none" preserveAspectRatio="none">
@@ -484,9 +649,16 @@ function PortraitColumn({
         <div className="futsal-pass-sheen" aria-hidden="true" />
       </div>
 
-      {gyroAvailable && !gyroOn && (
-        <button type="button" className="futsal-pass-gyro" onClick={enableGyro}>
-          {t("حرکت سه‌بعدی گوشی", "3D-Bewegung")}
+      {gyroAvailable && (
+        <button
+          type="button"
+          className="futsal-pass-gyro"
+          onClick={toggleGyro}
+          aria-pressed={gyroOn}
+        >
+          {gyroOn
+            ? t("حرکت سه‌بعدی: روشن", "3D-Bewegung: An")
+            : t("حرکت سه‌بعدی: خاموش", "3D-Bewegung: Aus")}
         </button>
       )}
     </div>
@@ -950,9 +1122,43 @@ function EditPassDrawer({
   );
 }
 
-export function FutsalPassPage() {
+// Navy placeholder with the card's full height, so the page does not flash
+// blank/white or jump while pass data loads on a slow connection.
+function PassLoading() {
+  const t = useT();
+  return (
+    <div className="futsal-pass" role="status" aria-label={t("در حال بارگذاری…", "Wird geladen…")}>
+      <div
+        className="futsal-pass-inner"
+        style={{
+          minHeight: "70dvh",
+          display: "grid",
+          placeItems: "center",
+          color: "#94a3b8",
+          fontSize: 14,
+          fontWeight: 600,
+        }}
+      >
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+          <Loader2 size={18} className="spinner" />
+          {t("در حال بارگذاری…", "Wird geladen…")}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function FutsalPassOwn() {
   const { data } = useSuspenseQuery(teamOptions);
   return <FutsalPassCard playerId={data.me.id} />;
+}
+
+export function FutsalPassPage() {
+  return (
+    <Suspense fallback={<PassLoading />}>
+      <FutsalPassOwn />
+    </Suspense>
+  );
 }
 
 export function FutsalPassTeammatePage({ playerId }: { playerId: string }) {
@@ -972,6 +1178,6 @@ export function FutsalPassTeammatePage({ playerId }: { playerId: string }) {
         </div>
       </div>
     );
-  if (!data) return null;
+  if (!data) return <PassLoading />;
   return <FutsalPassCard playerId={playerId} />;
 }

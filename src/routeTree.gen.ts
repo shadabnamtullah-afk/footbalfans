@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as TeamRouteImport } from './routes/_team'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as RsvpRouteImport } from './routes/rsvp'
+import { Route as PPlayerIdRouteImport } from './routes/p.$playerId'
 import { Route as TeamAdminRouteImport } from './routes/_team.admin'
 import { Route as TeamBudgetRouteImport } from './routes/_team.budget'
 import { Route as TeamLeaderboardRouteImport } from './routes/_team.leaderboard'
@@ -43,6 +44,11 @@ const AuthRoute = AuthRouteImport.update({
 const RsvpRoute = RsvpRouteImport.update({
   id: '/rsvp',
   path: '/rsvp',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PPlayerIdRoute = PPlayerIdRouteImport.update({
+  id: '/p/$playerId',
+  path: '/p/$playerId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TeamAdminRoute = TeamAdminRouteImport.update({
@@ -110,6 +116,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/rsvp': typeof RsvpRoute
+  '/p/$playerId': typeof PPlayerIdRoute
   '/admin': typeof TeamAdminRoute
   '/budget': typeof TeamBudgetRoute
   '/leaderboard': typeof TeamLeaderboardRoute
@@ -127,6 +134,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/rsvp': typeof RsvpRoute
+  '/p/$playerId': typeof PPlayerIdRoute
   '/admin': typeof TeamAdminRoute
   '/budget': typeof TeamBudgetRoute
   '/leaderboard': typeof TeamLeaderboardRoute
@@ -146,6 +154,7 @@ export interface FileRoutesById {
   '/_team': typeof TeamRouteWithChildren
   '/auth': typeof AuthRoute
   '/rsvp': typeof RsvpRoute
+  '/p/$playerId': typeof PPlayerIdRoute
   '/_team/admin': typeof TeamAdminRoute
   '/_team/budget': typeof TeamBudgetRoute
   '/_team/leaderboard': typeof TeamLeaderboardRoute
@@ -165,6 +174,7 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/rsvp'
+    | '/p/$playerId'
     | '/admin'
     | '/budget'
     | '/leaderboard'
@@ -182,6 +192,7 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/rsvp'
+    | '/p/$playerId'
     | '/admin'
     | '/budget'
     | '/leaderboard'
@@ -200,6 +211,7 @@ export interface FileRouteTypes {
     | '/_team'
     | '/auth'
     | '/rsvp'
+    | '/p/$playerId'
     | '/_team/admin'
     | '/_team/budget'
     | '/_team/leaderboard'
@@ -219,6 +231,7 @@ export interface RootRouteChildren {
   TeamRoute: typeof TeamRouteWithChildren
   AuthRoute: typeof AuthRoute
   RsvpRoute: typeof RsvpRoute
+  PPlayerIdRoute: typeof PPlayerIdRoute
   ApiPublicTeamLiveRoute: typeof ApiPublicTeamLiveRoute
 }
 
@@ -250,6 +263,13 @@ declare module '@tanstack/react-router' {
       path: '/rsvp'
       fullPath: '/rsvp'
       preLoaderRoute: typeof RsvpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/p/$playerId': {
+      id: '/p/$playerId'
+      path: '/p/$playerId'
+      fullPath: '/p/$playerId'
+      preLoaderRoute: typeof PPlayerIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_team/admin': {
@@ -384,6 +404,7 @@ const rootRouteChildren: RootRouteChildren = {
   TeamRoute: TeamRouteWithChildren,
   AuthRoute: AuthRoute,
   RsvpRoute: RsvpRoute,
+  PPlayerIdRoute: PPlayerIdRoute,
   ApiPublicTeamLiveRoute: ApiPublicTeamLiveRoute,
 }
 export const routeTree = rootRouteImport

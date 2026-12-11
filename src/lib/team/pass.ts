@@ -65,6 +65,49 @@ export type FutsalPassData = {
   totalEndorsements: number;
 };
 
+// Public guest view (WhatsApp share link, no login). Whitelist only: card
+// display data. Never phone/PIN/admin/member internals, avatar storage path,
+// or anything actionable — guests are read-only.
+export type PublicFutsalPassData = {
+  player: {
+    id: string;
+    full_name: string;
+    avatar_url: string | null;
+    isCutout: boolean;
+    jersey_number: number | null;
+    futsal_position: FutsalPosition;
+    preferred_foot: PreferredFoot;
+    selected_strengths: StrengthKey[];
+  };
+  goals: number;
+  matches: number;
+  goalsPerMatch: string;
+  form: { results: FormResult[]; wins: number; draws: number; losses: number; goalsLast5: number };
+  endorsements: { skill: StrengthKey; count: number }[];
+  totalEndorsements: number;
+};
+
+export function toPublicPassData(data: FutsalPassData): PublicFutsalPassData {
+  return {
+    player: {
+      id: data.player.id,
+      full_name: data.player.full_name,
+      avatar_url: data.player.avatar_url,
+      isCutout: !!data.player.avatar_path && /\.png$/i.test(data.player.avatar_path),
+      jersey_number: data.player.jersey_number,
+      futsal_position: data.player.futsal_position,
+      preferred_foot: data.player.preferred_foot,
+      selected_strengths: data.player.selected_strengths,
+    },
+    goals: data.goals,
+    matches: data.matches,
+    goalsPerMatch: data.goalsPerMatch,
+    form: data.form,
+    endorsements: data.endorsements.map((e) => ({ skill: e.skill, count: e.count })),
+    totalEndorsements: data.totalEndorsements,
+  };
+}
+
 const LOVABLE_MSG =
   "این بخش هنوز در پایگاه داده فعال نشده است؛ از Lovable بخواه مهاجرت Futsal Pass را اعمال کند.";
 const isMissingColumn = (e: unknown) =>
@@ -81,18 +124,21 @@ async function signedAvatarUrl(path: string | null): Promise<string | null> {
   return null;
 }
 
-export const getFutsalPass = createServerFn({ method: "GET" })
-  .inputValidator(z.object({ playerId: z.string().uuid() }))
-  .handler(async ({ data }): Promise<FutsalPassData> => {
-    const { requireMember, supabaseAdmin } = await import("./session.server");
-    const me = await requireMember();
+// Shared loader. me=null is the public guest path: approved players only,
+// and the caller must whitelist the result (toPublicPassData) before return.
+async function loadFutsalPass(
+  playerId: string,
+  me: { id: string; role: string } | null,
+): Promise<FutsalPassData> {
+    const { supabaseAdmin } = await import("./session.server");
+    const data = { playerId };
     const { data: user, error } = await supabaseAdmin
       .from("users")
       .select("id,full_name,avatar_url,position,jersey_number,status")
       .eq("id", data.playerId)
       .maybeSingle();
     if (error || !user) throw new Error("بازیکن پیدا نشد.");
-    if (user.status !== "approved" && me.id !== user.id && me.role !== "admin")
+    if (user.status !== "approved" && me?.id !== user.id && me?.role !== "admin")
       throw new Error("بازیکن پیدا نشد.");
 
     // New pass columns — missing until the Lovable migration runs.
@@ -136,7 +182,7 @@ export const getFutsalPass = createServerFn({ method: "GET" })
       for (const row of rows ?? []) {
         const cur = bySkill.get(row.skill_key) ?? { count: 0, mine: false };
         cur.count += 1;
-        if (row.voter_id === me.id) cur.mine = true;
+        if (me && row.voter_id === me.id) cur.mine = true;
         bySkill.set(row.skill_key, cur);
       }
       endorsements = chosenStrengths.map((skill) => ({
@@ -218,7 +264,7 @@ export const getFutsalPass = createServerFn({ method: "GET" })
 
     const avatar_path = user.avatar_url;
     return {
-      meId: me.id,
+      meId: me?.id ?? "",
       player: {
         id: user.id,
         full_name: user.full_name,
@@ -237,6 +283,36 @@ export const getFutsalPass = createServerFn({ method: "GET" })
       endorsements,
       totalEndorsements,
     };
+}
+
+export const getFutsalPass = createServerFn({ method: "GET" })
+  .inputValidator(z.object({ playerId: z.string().uuid() }))
+  .handler(async ({ data }): Promise<FutsalPassData> => {
+    const { requireMember } = await import("./session.server");
+    const me = await requireMember();
+    return loadFutsalPass(data.playerId, me);
+  });
+
+// Abuse sanity for the public endpoint: soft per-player cap per minute
+// (per server instance). Normal sharing never comes close.
+const publicHits = new Map<string, { windowStart: number; count: number }>();
+function publicRateOk(playerId: string): boolean {
+  const now = Date.now();
+  const cur = publicHits.get(playerId);
+  if (!cur || now - cur.windowStart > 60_000) {
+    publicHits.set(playerId, { windowStart: now, count: 1 });
+    return true;
+  }
+  cur.count += 1;
+  return cur.count <= 120;
+}
+
+// Public guest pass: no login, read-only, whitelisted display data only.
+export const getPublicFutsalPass = createServerFn({ method: "GET" })
+  .inputValidator(z.object({ playerId: z.string().uuid() }))
+  .handler(async ({ data }): Promise<PublicFutsalPassData> => {
+    if (!publicRateOk(data.playerId)) throw new Error("کمی صبر کن و دوباره امتحان کن.");
+    return toPublicPassData(await loadFutsalPass(data.playerId, null));
   });
 
 export const updateFutsalPass = createServerFn({ method: "POST" })
