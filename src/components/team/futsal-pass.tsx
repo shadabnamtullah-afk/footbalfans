@@ -14,7 +14,6 @@ import {
   MessageCircle,
   Pencil,
   Star,
-  ThumbsUp,
   TrendingUp,
   Upload,
   UserRound,
@@ -65,6 +64,31 @@ const FOOT_LABEL: Record<PreferredFoot, [string, string]> = {
   both: ["هر دو", "Beide"],
 };
 
+// Bilingual EN/FA labels shown on the card itself (mockup design),
+// regardless of the app language. Data keys are unchanged.
+const SKILL_ENFA: Record<StrengthKey, string> = {
+  teamwork: "Teamwork / کار تیمی",
+  shooting: "Shooting / شوت‌زنی",
+  passing: "Passing / پاسکاری",
+  dribbling: "Dribbling / دریبل",
+  defense: "Defense / دفاع",
+  speed: "Speed / سرعت",
+  stamina: "Stamina / استقامت",
+};
+
+const POSITION_ENFA: Record<FutsalPosition, string> = {
+  goalkeeper: "GOALKEEPER / دروازه‌بان",
+  defender: "DEFENDER / مدافع",
+  winger: "WINGER / بال کناری",
+  pivot: "PIVOT / راس",
+};
+
+const FOOT_EN: Record<PreferredFoot, string> = {
+  right: "RIGHT",
+  left: "LEFT",
+  both: "BOTH",
+};
+
 function positionLabel(key: FutsalPosition, t: (fa: string, de: string) => string) {
   const [faL, deL] = POSITION_LABEL[key];
   return t(faL, deL);
@@ -73,15 +97,6 @@ function positionLabel(key: FutsalPosition, t: (fa: string, de: string) => strin
 function footLabel(key: PreferredFoot, t: (fa: string, de: string) => string) {
   const [faL, deL] = FOOT_LABEL[key];
   return t(faL, deL);
-}
-
-// goalsPerMatch arrives as a fixed "0.50" string. Show it with the same
-// digits as the other stats: Persian digits + decimal separator in FA,
-// decimal comma in DE. Two decimals are kept either way.
-function localizeDecimal(value: string, persian: boolean): string {
-  if (!persian) return value.replace(".", ",");
-  const digits = "۰۱۲۳۴۵۶۷۸۹";
-  return value.replace(/[0-9]/g, (d) => digits[Number(d)]).replace(".", "٫");
 }
 
 function skillLabel(key: StrengthKey, t: (fa: string, de: string) => string) {
@@ -269,34 +284,28 @@ function FutsalPassCardView({
           <div className="futsal-pass-stats">
             <div className="futsal-pass-pill">
               <span className="futsal-pass-jersey" dir="ltr">
-                #{data.player.jersey_number ?? 10}
+                #{data.player.jersey_number ?? "—"} •
               </span>
               <span className="futsal-pass-position">
-                {positionLabel(data.player.futsal_position, t)}
+                {POSITION_ENFA[data.player.futsal_position]}
               </span>
             </div>
 
             <div className="futsal-pass-grid">
-              <StatCard
-                color="#38BDF8"
-                label={t("گل‌ها", "Tore")}
-                value={fa(data.goals)}
-              />
-              <StatCard
-                color="#34D399"
-                label={t("بازی‌ها", "Spiele")}
-                value={fa(data.matches)}
-              />
+              <StatCard color="#38BDF8" labelEn="Goals" labelFa="گل‌ها" value={String(data.goals)} />
+              <StatCard color="#34D399" labelEn="Matches" labelFa="بازی‌ها" value={String(data.matches)} />
               <StatCard
                 color="#A78BFA"
-                label={t("میانگین گل", "Tore/Spiel")}
-                value={localizeDecimal(data.goalsPerMatch, t("fa", "de") === "fa")}
+                labelEn="Goals/Match"
+                labelFa="میانگین گل"
+                value={data.goalsPerMatch}
                 dir="ltr"
               />
               <StatCard
                 color="#FB923C"
-                label={t("پای تخصصی", "Starker Fuß")}
-                value={footLabel(data.player.preferred_foot, t)}
+                labelEn="Preferred Foot"
+                labelFa="پای تخصصی"
+                value={FOOT_EN[data.player.preferred_foot]}
               />
             </div>
 
@@ -326,27 +335,29 @@ function FutsalPassCardView({
                   >
                     <div className="futsal-pass-skill-top">
                       <span className="futsal-pass-skill-name">
-                        {skillLabel(e.skill, t)}
+                        {SKILL_ENFA[e.skill]}
                         {e.mine && <Check size={12} className="futsal-pass-skill-check" />}
+                      </span>
+                      <span className="futsal-pass-skill-meta" dir="ltr">
+                        <span
+                          className="futsal-pass-skill-pct"
+                          style={{ color: STRENGTH_COLORS[e.skill] }}
+                        >
+                          +{skillPct(e.count)}%
+                        </span>
                         <span
                           className="futsal-pass-skill-count"
-                          style={{ color: STRENGTH_COLORS[e.skill] }}
-                          dir="ltr"
+                          style={{
+                            color: STRENGTH_COLORS[e.skill],
+                            borderColor: STRENGTH_COLORS[e.skill],
+                          }}
                           aria-label={t(
                             `${e.count} تایید`,
                             `${e.count} Bestätigungen`,
                           )}
                         >
-                          <ThumbsUp size={10} />
-                          {fa(e.count)}
+                          +{e.count}
                         </span>
-                      </span>
-                      <span
-                        className="futsal-pass-skill-pct"
-                        style={{ color: STRENGTH_COLORS[e.skill] }}
-                        dir="ltr"
-                      >
-                        {fa(skillPct(e.count))}%
                       </span>
                     </div>
                     <div className="futsal-pass-bar" dir="ltr">
@@ -364,18 +375,18 @@ function FutsalPassCardView({
 
             <div className="futsal-pass-rating">
               <div className="futsal-pass-rating-info">
-                <strong className="futsal-pass-rating-score" dir="ltr">
-                  {fa(data.totalEndorsements)}
-                </strong>
-                <span className="futsal-pass-rating-label">
-                  {t("تاییدها", "Bestätigungen")}
+                <span className="futsal-pass-rating-label" dir="ltr">
+                  <strong className="futsal-pass-rating-score">
+                    {data.totalEndorsements}
+                  </strong>{" "}
+                  Endorsements / تأییدها
                 </span>
               </div>
               <div className="futsal-pass-stars" dir="ltr">
                 {[0, 1, 2, 3, 4].map((i) => (
                   <Star
                     key={i}
-                    size={12}
+                    size={15}
                     fill={i < starsFilled ? "#FBBF24" : "none"}
                     color="#FBBF24"
                   />
@@ -383,44 +394,60 @@ function FutsalPassCardView({
               </div>
             </div>
 
-            {data.form.results.length > 0 && (
-              <div className="futsal-pass-form">
-                <div className="futsal-pass-badges" dir="ltr">
-                  {data.form.results.map((r, i) => (
-                    <span
-                      key={i}
-                      className={`futsal-pass-badge ${r === "W" ? "win" : r === "D" ? "draw" : "loss"}`}
-                    >
-                      {r}
-                    </span>
-                  ))}
-                </div>
-                <div className="futsal-pass-form-rows">
-                  <div>
-                    <span>{t("۵ بازی اخیر", "Letzte 5 Spiele")}</span>
-                    <strong dir="ltr">
-                      {data.form.wins}W {data.form.draws}D {data.form.losses}L
-                    </strong>
-                  </div>
-                  <div>
-                    <span>{t("گل در ۵ بازی اخیر", "Tore in letzten 5")}</span>
-                    <strong className="futsal-pass-form-goals">{fa(data.form.goalsLast5)}</strong>
-                  </div>
-                  <div>
-                    <span>{t("فرم فعلی", "Aktuelle Form")}</span>
-                    <strong className="futsal-pass-form-good">
-                      <TrendingUp size={13} />
-                      {data.form.wins >= 3 ? t("عالی", "Ausgezeichnet") : t("خوب", "Gut")}
-                    </strong>
-                  </div>
-                </div>
+            <div className="futsal-pass-form">
+              <div className="futsal-pass-form-head">
+                <span>LAST 5 MATCHES</span>
+                <span>۵ بازی آخر</span>
               </div>
-            )}
+              {data.form.results.length > 0 ? (
+                <>
+                  <div className="futsal-pass-badges" dir="ltr">
+                    {data.form.results.map((r, i) => (
+                      <span
+                        key={i}
+                        className={`futsal-pass-badge ${r === "W" ? "win" : r === "D" ? "draw" : "loss"}`}
+                      >
+                        {r}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="futsal-pass-form-rows">
+                    <div>
+                      <span>Last 5 Matches:</span>
+                      <strong dir="ltr">
+                        <span className="futsal-pass-form-w">{data.form.wins}W</span>{" "}
+                        <span className="futsal-pass-form-d">{data.form.draws}D</span>{" "}
+                        <span className="futsal-pass-form-l">{data.form.losses}L</span>
+                      </strong>
+                    </div>
+                    <div>
+                      <span>Goals in Last 5:</span>
+                      <strong className="futsal-pass-form-goals">
+                        {fa(data.form.goalsLast5)} گل
+                      </strong>
+                    </div>
+                    <div>
+                      <span>Current Form:</span>
+                      <strong className="futsal-pass-form-good">
+                        {data.form.wins >= 3
+                          ? "Excellent / عالی"
+                          : data.form.wins >= 1
+                            ? "Good / خوب"
+                            : "—"}
+                        <TrendingUp size={13} />
+                      </strong>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <p className="futsal-pass-form-empty">No matches yet / هنوز بازی نیست</p>
+              )}
+            </div>
 
             {isOwner && (
               <button type="button" className="futsal-pass-edit" onClick={() => setEditOpen(true)}>
                 <Pencil size={14} />
-                <span>{t("ویرایش کارت", "Pass bearbeiten")}</span>
+                <span>Edit Pass / ویرایش کارت</span>
               </button>
             )}
           </div>
@@ -445,12 +472,14 @@ function FutsalPassCardView({
 
 function StatCard({
   color,
-  label,
+  labelEn,
+  labelFa,
   value,
   dir,
 }: {
   color: string;
-  label: string;
+  labelEn: string;
+  labelFa: string;
   value: string;
   dir?: "ltr";
 }) {
@@ -459,7 +488,8 @@ function StatCard({
       <strong style={{ color }} dir={dir}>
         {value}
       </strong>
-      <span>{label}</span>
+      <span>{labelEn}</span>
+      <span className="futsal-pass-stat-fa">{labelFa}</span>
     </div>
   );
 }
@@ -612,29 +642,47 @@ function PortraitColumn({
         }}
       >
         <div className="futsal-pass-shield" aria-hidden="true">
-          <svg viewBox="0 0 120 260" fill="none" preserveAspectRatio="none">
+          <svg viewBox="0 0 160 437" fill="none" preserveAspectRatio="none">
             <defs>
-              <linearGradient id="shieldFill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={goldAura ? "#FBBF24" : "#34D399"} stopOpacity="0.14" />
-                <stop offset="65%" stopColor="#0F172A" stopOpacity="0.35" />
-                <stop offset="100%" stopColor="#070B14" stopOpacity="0.8" />
-              </linearGradient>
-              <linearGradient id="shieldStroke" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor={goldAura ? "#FDE68A" : "#6EE7B7"} stopOpacity="0.65" />
-                <stop offset="50%" stopColor="#94A3B8" stopOpacity="0.18" />
-                <stop offset="100%" stopColor={goldAura ? "#F59E0B" : "#10B981"} stopOpacity="0.55" />
+              <radialGradient id="shieldFill" cx="50%" cy="26%" r="78%">
+                <stop offset="0%" stopColor="#FBBF24" stopOpacity="0.24" />
+                <stop offset="42%" stopColor="#10B981" stopOpacity="0.15" />
+                <stop offset="74%" stopColor="#0F766E" stopOpacity="0.16" />
+                <stop offset="100%" stopColor="#070B14" stopOpacity="0.82" />
+              </radialGradient>
+              <linearGradient id="shieldStroke" x1="1" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#FDE68A" stopOpacity="0.95" />
+                <stop offset="34%" stopColor="#F59E0B" stopOpacity="0.72" />
+                <stop offset="66%" stopColor="#2DD4BF" stopOpacity="0.66" />
+                <stop offset="100%" stopColor="#10B981" stopOpacity="0.55" />
               </linearGradient>
             </defs>
             <path
-              d="M60 4 L114 22 V195 C114 228 92 246 60 256 C28 246 6 228 6 195 V22 Z"
+              d="M80 4 L146 40 Q154 45 154 56 V318 Q154 329 146 334 L80 433 L14 334 Q6 329 6 318 V56 Q6 45 14 40 Z"
               fill="url(#shieldFill)"
               stroke="url(#shieldStroke)"
-              strokeWidth="1.5"
+              strokeWidth="1.4"
+              strokeLinejoin="round"
             />
+            <path
+              d="M80 16 L140 49 Q146 53 146 62 V312 Q146 321 140 325 L80 418 L20 325 Q14 321 14 312 V62 Q14 53 20 49 Z"
+              fill="none"
+              stroke="url(#shieldStroke)"
+              strokeOpacity="0.28"
+              strokeWidth="0.8"
+              strokeLinejoin="round"
+            />
+            <circle cx="34" cy="72" r="1.5" fill="#FDE68A" opacity="0.8" />
+            <circle cx="126" cy="58" r="1.2" fill="#FDE68A" opacity="0.7" />
+            <circle cx="118" cy="190" r="1" fill="#A7F3D0" opacity="0.65" />
+            <circle cx="28" cy="240" r="1.1" fill="#A7F3D0" opacity="0.55" />
+            <circle cx="96" cy="34" r="0.9" fill="#FFFFFF" opacity="0.75" />
+            <circle cx="52" cy="350" r="1" fill="#6EE7B7" opacity="0.5" />
           </svg>
         </div>
 
         <div className="futsal-pass-glow" aria-hidden="true" />
+        <div className="futsal-pass-floor-shadow" aria-hidden="true" />
 
         {avatarUrl ? (
           <img
