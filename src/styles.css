@@ -2474,3 +2474,106 @@ body:has(.futsal-pass) .topbar { display: none; }
 .futsal-pass-form-head { flex-wrap: nowrap; white-space: nowrap; font-size: 0.68rem; letter-spacing: 0.04em; }
 .futsal-pass-form-head span { white-space: nowrap; }
 .futsal-pass-edit { padding: 9px 12px; }
+
+/* ===== Mockup v2: fixed-aspect stage, measured vs target image =====
+   Root fixes: stage scales with column (aspect-ratio, dvh cap) instead of
+   fixed 548px; hexagon/glow/photo all sized as % of the SAME stage so
+   proportions hold at 360/390px and any cutout aspect. */
+.futsal-pass-hero { grid-template-columns: minmax(0, 44fr) minmax(0, 56fr); gap: 10px; }
+.futsal-pass-portrait-wrap { padding-left: 2px; }
+.futsal-pass-portrait {
+  height: auto;
+  aspect-ratio: 0.30;
+  max-height: 66dvh;
+  width: 100%;
+  overflow: visible;
+}
+/* Hexagon: top at chin/neck (13%), bottom taper at calves (82%),
+   sides inset 7% so shoulders/elbows break out. */
+.futsal-pass-shield { inset: 13% 7% 18% 7%; }
+.futsal-pass-sheen { inset: 13% 7% 18% 7%; border-radius: 40px 40px 64px 64px; }
+/* Soft masked glow: radial falloff + blur, no rectangular layer edge. */
+.futsal-pass-glow {
+  inset: 4% -4% 10% -4%;
+  filter: blur(16px);
+  -webkit-mask-image: radial-gradient(ellipse 68% 62% at 50% 46%, #000 30%, transparent 78%);
+  mask-image: radial-gradient(ellipse 68% 62% at 50% 46%, #000 30%, transparent 78%);
+  background:
+    radial-gradient(ellipse 62% 30% at 50% 20%, rgba(251,191,36,0.42) 0%, rgba(245,158,11,0.12) 55%, transparent 78%),
+    radial-gradient(ellipse 66% 40% at 50% 54%, rgba(16,185,129,0.24) 0%, rgba(5,150,105,0.08) 58%, transparent 80%),
+    radial-gradient(ellipse 58% 26% at 50% 86%, rgba(45,212,191,0.18) 0%, transparent 76%);
+}
+.futsal-pass-photo.cutout {
+  height: 97%;
+  width: auto;
+  max-width: 122%;
+  margin-bottom: 1.5%;
+  object-fit: contain;
+  object-position: bottom center;
+  filter:
+    drop-shadow(-5px 0 10px rgba(251,191,36,0.20))
+    drop-shadow(5px 0 10px rgba(45,212,191,0.18))
+    drop-shadow(0 14px 18px rgba(0,0,0,0.70));
+  -webkit-mask-image: linear-gradient(to bottom, #000 96%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 96%, transparent 100%);
+}
+.futsal-pass-photo:not(.cutout) { height: 88%; width: 96%; }
+.futsal-pass-floor-shadow { bottom: 0.5%; width: 62%; height: 20px; }
+.futsal-pass-gyro { margin-top: 4px; font-size: 0.58rem; padding: 2px 8px; opacity: 0.72; }
+/* Compact right column, mockup typographic scale */
+.futsal-pass-stats { gap: 6px; }
+.futsal-pass-pill { font-size: 0.68rem; padding: 3px 11px; }
+.futsal-pass-grid { gap: 5px; }
+.futsal-pass-stat { padding: 6px 3px; border-radius: 11px; }
+.futsal-pass-stat strong { font-size: 1.08rem; }
+.futsal-pass-stat span { font-size: 0.60rem; line-height: 1.3; }
+.futsal-pass-skills { gap: 5px; }
+.futsal-pass-skill-top { font-size: 0.64rem; margin-bottom: 2px; }
+.futsal-pass-skill-pct { font-size: 0.66rem; }
+.futsal-pass-skill-count { font-size: 0.56rem; padding: 0 4px; }
+.futsal-pass-bar { height: 5px; }
+.futsal-pass-rating { padding: 6px 10px; border-radius: 12px; }
+.futsal-pass-rating-score { font-size: 0.95rem; }
+.futsal-pass-rating-label { font-size: 0.64rem; }
+.futsal-pass-rating-fa { font-size: 0.60rem; }
+.futsal-pass-form { gap: 5px; padding: 7px 10px; border-radius: 12px; }
+.futsal-pass-form-head { font-size: 0.62rem; }
+.futsal-pass-badge { width: 24px; height: 24px; font-size: 0.66rem; }
+.futsal-pass-form-rows { font-size: 0.66rem; gap: 2px; }
+.futsal-pass-form-empty { font-size: 0.66rem; }
+.futsal-pass-edit { padding: 7px 10px; font-size: 0.74rem; border-radius: 11px; }
+
+/* ===== Mockup v2.1: photo↔text balance (Namatullah feedback) =====
+   v2 shrank the figure ~15% (548px stage -> ~467px at 360px) while text
+   barely shrank, so photo read smaller than the type. Fix: wider photo
+   column (48/52), taller stage (aspect 0.27, cap 72dvh), figure 99% of
+   stage, and right-column type ~10% smaller. Figure is the hero again;
+   hexagon % insets unchanged so head/shoes still break the frame. */
+.futsal-pass-hero { grid-template-columns: minmax(0, 48fr) minmax(0, 52fr); gap: 8px; }
+.futsal-pass-portrait-wrap { padding-left: 4px; }
+.futsal-pass-portrait { aspect-ratio: 0.27; max-height: 72dvh; }
+.futsal-pass-photo.cutout { height: 99%; max-width: 124%; margin-bottom: 0.5%; }
+.futsal-pass-photo:not(.cutout) { height: 92%; }
+.futsal-pass-title strong { font-size: 1.22rem; }
+.futsal-pass-subtitle { font-size: 0.60rem; }
+.futsal-pass-stats { gap: 5px; }
+.futsal-pass-pill { font-size: 0.62rem; padding: 2px 10px; }
+.futsal-pass-grid { gap: 4px; }
+.futsal-pass-stat { padding: 5px 2px; border-radius: 10px; }
+.futsal-pass-stat strong { font-size: 0.98rem; }
+.futsal-pass-stat span { font-size: 0.55rem; line-height: 1.25; }
+.futsal-pass-skills { gap: 4px; }
+.futsal-pass-skill-top { font-size: 0.59rem; margin-bottom: 1px; }
+.futsal-pass-skill-pct { font-size: 0.60rem; }
+.futsal-pass-skill-count { font-size: 0.52rem; padding: 0 3px; }
+.futsal-pass-bar { height: 5px; }
+.futsal-pass-rating { padding: 5px 9px; border-radius: 11px; }
+.futsal-pass-rating-score { font-size: 0.88rem; }
+.futsal-pass-rating-label { font-size: 0.59rem; }
+.futsal-pass-rating-fa { font-size: 0.55rem; }
+.futsal-pass-form { gap: 4px; padding: 6px 9px; border-radius: 11px; }
+.futsal-pass-form-head { font-size: 0.57rem; }
+.futsal-pass-badge { width: 22px; height: 22px; font-size: 0.60rem; }
+.futsal-pass-form-rows { font-size: 0.60rem; gap: 1px; }
+.futsal-pass-form-empty { font-size: 0.60rem; }
+.futsal-pass-edit { padding: 7px 9px; font-size: 0.68rem; border-radius: 10px; }

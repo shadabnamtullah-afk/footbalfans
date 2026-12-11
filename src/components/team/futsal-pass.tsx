@@ -647,7 +647,7 @@ function PortraitColumn({
         }}
       >
         <div className="futsal-pass-shield" aria-hidden="true">
-          <svg viewBox="0 0 160 340" fill="none" preserveAspectRatio="none">
+          <svg viewBox="0 0 180 360" fill="none" preserveAspectRatio="xMidYMid meet">
             <defs>
               <linearGradient id="shieldFill" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor="#FBBF24" stopOpacity="0.20" />
@@ -663,25 +663,25 @@ function PortraitColumn({
               </linearGradient>
             </defs>
             <path
-              d="M80 5 L128 20 Q150 27 150 50 V248 Q150 292 116 318 Q92 336 80 336 Q68 336 44 318 Q10 292 10 248 V50 Q10 27 32 20 Z"
+              d="M90 6 L146 22 Q170 29 170 58 V252 Q170 302 129 334 Q103 354 90 354 Q77 354 51 334 Q10 302 10 252 V58 Q10 29 34 22 Z"
               fill="url(#shieldFill)"
               stroke="url(#shieldStroke)"
               strokeWidth="1.3"
               strokeLinejoin="round"
             />
             <path
-              d="M80 15 L124 29 Q141 35 141 54 V244 Q141 284 112 308 Q90 325 80 325 Q70 325 48 308 Q19 284 19 244 V54 Q19 35 36 29 Z"
+              d="M90 16 L142 31 Q161 37 161 60 V248 Q161 292 124 322 Q101 341 90 341 Q79 341 56 322 Q19 292 19 248 V60 Q19 37 38 31 Z"
               fill="none"
               stroke="url(#shieldStroke)"
               strokeOpacity="0.24"
               strokeWidth="0.8"
               strokeLinejoin="round"
             />
-            <circle cx="38" cy="62" r="1.4" fill="#FDE68A" opacity="0.75" />
-            <circle cx="122" cy="52" r="1.1" fill="#FDE68A" opacity="0.65" />
-            <circle cx="116" cy="168" r="1" fill="#A7F3D0" opacity="0.6" />
-            <circle cx="34" cy="210" r="1" fill="#A7F3D0" opacity="0.5" />
-            <circle cx="94" cy="30" r="0.9" fill="#FFFFFF" opacity="0.7" />
+            <circle cx="42" cy="66" r="1.4" fill="#FDE68A" opacity="0.75" />
+            <circle cx="138" cy="56" r="1.1" fill="#FDE68A" opacity="0.65" />
+            <circle cx="132" cy="176" r="1" fill="#A7F3D0" opacity="0.6" />
+            <circle cx="38" cy="220" r="1" fill="#A7F3D0" opacity="0.5" />
+            <circle cx="106" cy="32" r="0.9" fill="#FFFFFF" opacity="0.7" />
           </svg>
         </div>
 
