@@ -455,11 +455,7 @@ async function compressImage(file: File, removeBg: boolean): Promise<{ blob: Blo
   try {
     const cutout = await Promise.race([
       (async () => {
-        // Optional package, loaded only if installed (kept out of the build graph).
-        const modName = "@imgly/background-removal";
-        const { removeBackground } = (await import(/* @vite-ignore */ modName)) as {
-          removeBackground: (src: Blob | string) => Promise<Blob>;
-        };
+        const { removeBackground } = await import("@imgly/background-removal");
         return (await removeBackground(compressed)) as Blob;
       })(),
       new Promise<never>((_resolve, reject) =>
