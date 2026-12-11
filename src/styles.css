@@ -2631,3 +2631,129 @@ body:has(.futsal-pass) .topbar { display: none; }
 .futsal-pass-floor-shadow { bottom: 0.5%; width: 56%; height: 16px; opacity: 0.8; }
 /* Stats always above the photo layer: labels can never be eaten. */
 .futsal-pass-stats { position: relative; z-index: 3; }
+
+/* ===== Combine (Namatullah, 2026-12-12): best of two versions =====
+   23:55 version: right-side text arrangement and sizes were excellent.
+   00:28 version (v3): figure / hexagon proportion was right.
+   Keep v3 figure, hexagon and lighting untouched; restore the right
+   column to (near) 23:55 typography, card padding and rhythm.
+   Column nudged 45/55 -> 44/56 and stage aspect 0.28 -> 0.275 so the
+   figure keeps its v3 height (465px @360, 509px @390) while the text
+   column gains a little width for the larger type. Stats stay z-index 3
+   above the photo: labels can never be eaten. */
+.futsal-pass-hero { grid-template-columns: minmax(0, 44fr) minmax(0, 56fr); gap: 12px; }
+.futsal-pass-portrait { aspect-ratio: 0.275; }
+.futsal-pass-title strong { font-size: 1.30rem; }
+.futsal-pass-subtitle { font-size: 0.64rem; }
+.futsal-pass-stats { gap: 7px; }
+.futsal-pass-pill { font-size: 0.72rem; padding: 4px 12px; }
+.futsal-pass-grid { gap: 6px; }
+.futsal-pass-stat { padding: 7px 4px; border-radius: 12px; }
+.futsal-pass-stat strong { font-size: 1.20rem; }
+.futsal-pass-stat span { font-size: 0.64rem; line-height: 1.32; }
+.futsal-pass-skills { gap: 6px; }
+.futsal-pass-skill-top { font-size: 0.68rem; margin-bottom: 3px; }
+.futsal-pass-skill-pct { font-size: 0.72rem; }
+.futsal-pass-skill-count { font-size: 0.60rem; padding: 0 5px; }
+.futsal-pass-bar { height: 6px; }
+.futsal-pass-rating { padding: 7px 9px; border-radius: 13px; }
+.futsal-pass-rating-score { font-size: 1.02rem; }
+.futsal-pass-rating-label { font-size: 0.68rem; }
+.futsal-pass-stars { gap: 1px; }
+.futsal-pass-stars svg { width: 12px; height: 12px; }
+.futsal-pass-rating-fa { font-size: 0.64rem; }
+.futsal-pass-form { gap: 7px; padding: 9px 11px; border-radius: 13px; }
+.futsal-pass-form-head { font-size: 0.67rem; }
+.futsal-pass-badge { width: 25px; height: 25px; font-size: 0.64rem; }
+.futsal-pass-form-rows { font-size: 0.70rem; gap: 3px; }
+.futsal-pass-form-empty { font-size: 0.71rem; }
+.futsal-pass-edit { padding: 9px 12px; font-size: 0.78rem; border-radius: 12px; }
+
+/* ===== Combine + glass hexagon interior & light particles =====
+   Mockup close look: the shield behind the figure is a translucent
+   glass panel — gold backlight around head/shoulders, emerald middle,
+   teal fading at the bottom, a faint diagonal reflection and a few
+   tiny static light particles inside the frame. CSS-only, appended
+   layer: no geometry, type or proportion changes, no animation.
+   Glass fill lives on .futsal-pass-shield::before, clipped to the
+   shield silhouette so there is no rectangular edge; particles and
+   the diagonal sheen live on .futsal-pass-sheen, clipped the same
+   way and kept near the frame edges so they never sit on the face. */
+.futsal-pass-shield::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(50% 1.5%, 82% 6%, 95% 16%, 95% 70%, 72% 93%, 50% 98.5%, 28% 93%, 5% 70%, 5% 16%, 18% 6%);
+  background:
+    /* faint diagonal glass reflection, upper-left to lower-right */
+    linear-gradient(115deg, transparent 30%, rgba(255,255,255,0.055) 42%, rgba(255,255,255,0.11) 47%, rgba(255,255,255,0.04) 53%, transparent 64%),
+    /* gold backlight behind head/shoulders */
+    radial-gradient(ellipse 78% 30% at 50% 12%, rgba(251,191,36,0.30) 0%, rgba(245,158,11,0.12) 52%, transparent 78%),
+    /* emerald heart of the panel */
+    radial-gradient(ellipse 82% 42% at 50% 52%, rgba(16,185,129,0.17) 0%, rgba(5,150,105,0.07) 56%, transparent 80%),
+    /* teal pool toward the bottom tip */
+    radial-gradient(ellipse 72% 26% at 50% 88%, rgba(45,212,191,0.16) 0%, transparent 76%),
+    /* translucent glass body: warm top -> deep navy-teal bottom */
+    linear-gradient(to bottom, rgba(251,191,36,0.10) 0%, rgba(16,185,129,0.07) 38%, rgba(15,118,110,0.08) 72%, rgba(7,11,20,0.16) 100%);
+}
+/* Inner edge highlight: a second, slightly smaller clipped rim whose
+   only visible part is the bright line just inside the frame. */
+.futsal-pass-shield::after {
+  content: "";
+  position: absolute;
+  inset: 1.6% 2.6%;
+  clip-path: polygon(50% 1.5%, 82% 6%, 95% 16%, 95% 70%, 72% 93%, 50% 98.5%, 28% 93%, 5% 70%, 5% 16%, 18% 6%);
+  background:
+    linear-gradient(to bottom, rgba(253,230,138,0.20), transparent 22%),
+    linear-gradient(to top, rgba(45,212,191,0.14), transparent 20%);
+  -webkit-mask-image: linear-gradient(#000, #000), linear-gradient(#000, #000);
+  -webkit-mask-clip: content-box, border-box;
+  -webkit-mask-composite: xor;
+  mask-image: linear-gradient(#000, #000), linear-gradient(#000, #000);
+  mask-clip: content-box, border-box;
+  mask-composite: exclude;
+  padding: 1px;
+  pointer-events: none;
+}
+/* Frame stroke a touch more luminous, gold from top-right. */
+.futsal-pass-shield svg {
+  filter:
+    brightness(1.12) saturate(1.15)
+    drop-shadow(4px -4px 10px rgba(251, 191, 36, 0.20))
+    drop-shadow(-5px 8px 14px rgba(16, 185, 129, 0.20))
+    drop-shadow(0 12px 20px rgba(0, 0, 0, 0.42));
+}
+/* Backlight halo: stronger gold at shoulders, emerald/teal below,
+   still radial-masked so no hard rectangle edge can appear. */
+.futsal-pass-glow {
+  background:
+    radial-gradient(ellipse 64% 30% at 50% 18%, rgba(251,191,36,0.34) 0%, rgba(245,158,11,0.11) 55%, transparent 78%),
+    radial-gradient(ellipse 68% 42% at 50% 54%, rgba(16,185,129,0.20) 0%, rgba(5,150,105,0.07) 58%, transparent 80%),
+    radial-gradient(ellipse 58% 26% at 50% 86%, rgba(45,212,191,0.15) 0%, transparent 76%);
+}
+/* Tiny static light particles + moving-sheen base, clipped inside
+   the shield. Dots are sparse (9), 1-2px, gold/white/mint, placed
+   near the frame edges like the mockup — never over the face.
+   The gyro sheen highlight is kept, softened, under the particles. */
+.futsal-pass-sheen {
+  clip-path: polygon(50% 1.5%, 82% 6%, 95% 16%, 95% 70%, 72% 93%, 50% 98.5%, 28% 93%, 5% 70%, 5% 16%, 18% 6%);
+  background:
+    radial-gradient(circle 1.6px at 14% 20%, rgba(253,230,138,0.95) 0 55%, transparent 72%),
+    radial-gradient(circle 1.2px at 86% 15%, rgba(255,255,255,0.9) 0 55%, transparent 72%),
+    radial-gradient(circle 1.4px at 90% 34%, rgba(253,230,138,0.85) 0 55%, transparent 72%),
+    radial-gradient(circle 1.1px at 10% 44%, rgba(167,243,208,0.85) 0 55%, transparent 72%),
+    radial-gradient(circle 1.5px at 88% 58%, rgba(167,243,208,0.8) 0 55%, transparent 72%),
+    radial-gradient(circle 1.1px at 16% 66%, rgba(255,255,255,0.75) 0 55%, transparent 72%),
+    radial-gradient(circle 1.3px at 82% 78%, rgba(253,230,138,0.7) 0 55%, transparent 72%),
+    radial-gradient(circle 1px at 24% 84%, rgba(167,243,208,0.7) 0 55%, transparent 72%),
+    radial-gradient(circle 1px at 70% 8%, rgba(255,255,255,0.8) 0 55%, transparent 72%),
+    /* faint diagonal reflection across the glass */
+    linear-gradient(115deg, transparent 34%, rgba(255,255,255,0.05) 46%, rgba(255,255,255,0.09) 50%, transparent 62%),
+    /* gyro sheen highlight, softened */
+    radial-gradient(circle at var(--sheen-x, 50%) var(--sheen-y, 50%), rgba(255,255,255,0.10), transparent 58%);
+}
+/* Soft elliptical floor shadow under the shoes. */
+.futsal-pass-floor-shadow {
+  background: radial-gradient(ellipse 50% 50% at 50% 50%, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0.28) 55%, transparent 78%);
+  filter: blur(3px);
+}
