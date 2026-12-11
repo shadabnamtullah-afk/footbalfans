@@ -517,6 +517,79 @@ async function cutoutWithTimeout(
   ]);
 }
 
+// Bounding box of pixels with alpha above the threshold (ignores the faint
+// halo the cutout model leaves around the figure). Null = fully transparent.
+function alphaBBox(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  threshold = 12,
+): { x0: number; y0: number; x1: number; y1: number } | null {
+  let x0 = width;
+  let y0 = height;
+  let x1 = -1;
+  let y1 = -1;
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      if (data[(row + x) * 4 + 3] > threshold) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+    }
+  }
+  return x1 < 0 ? null : { x0, y0, x1, y1 };
+}
+
+// Cutout PNGs keep the source frame, so a person who stood small or off-centre
+// in the photo stays tiny at the bottom of the shield with empty space above.
+// Trim the transparent borders (keeping a small padding) so the figure itself
+// fills the shield. Throws on a fully transparent/corrupt result so the caller
+// falls back / shows the visible notice instead of saving an empty photo.
+async function trimTransparent(blob: Blob): Promise<Blob> {
+  const bitmap = await createImageBitmap(blob);
+  try {
+    const { width, height } = bitmap;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) throw new Error("canvas");
+    ctx.drawImage(bitmap, 0, 0);
+    // Input is at most 600x950, so a full alpha scan is cheap even on iPhone.
+    const box = alphaBBox(ctx.getImageData(0, 0, width, height).data, width, height);
+    if (!box) throw new Error("bg-empty");
+
+    const boxW = box.x1 - box.x0 + 1;
+    const boxH = box.y1 - box.y0 + 1;
+    // Figure already fills the frame: keep the original PNG untouched.
+    if (boxW >= width * 0.98 && boxH >= height * 0.98) return blob;
+
+    const padX = Math.round(boxW * 0.03);
+    const padY = Math.round(boxH * 0.03);
+    const sx = Math.max(0, box.x0 - padX);
+    const sy = Math.max(0, box.y0 - padY);
+    const sw = Math.min(width - sx, boxW + padX * 2);
+    const sh = Math.min(height - sy, boxH + padY * 2);
+
+    const out = document.createElement("canvas");
+    out.width = sw;
+    out.height = sh;
+    const outCtx = out.getContext("2d");
+    if (!outCtx) throw new Error("canvas");
+    outCtx.drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh);
+    const trimmed = await new Promise<Blob | null>((resolve) =>
+      out.toBlob(resolve, "image/png"),
+    );
+    if (!trimmed) throw new Error("compress");
+    return trimmed;
+  } finally {
+    bitmap.close();
+  }
+}
+
 async function compressImage(file: File, removeBg: boolean): Promise<{ blob: Blob; ext: string; bgFailed: boolean }> {
   const compressed = await resizeToJpeg(file, 600, 950);
   if (!removeBg) return { blob: compressed, ext: "jpg", bgFailed: false };
@@ -524,7 +597,7 @@ async function compressImage(file: File, removeBg: boolean): Promise<{ blob: Blo
   try {
     // Medium model first: it is phone-confirmed working and gives the cleanest edges.
     const cutout = await cutoutWithTimeout(compressed, "medium", undefined, 45_000);
-    return { blob: cutout, ext: "png", bgFailed: false };
+    return { blob: await trimTransparent(cutout), ext: "png", bgFailed: false };
   } catch (err) {
     // A timeout does not cancel the running model, so do not start a second
     // model on top of it (memory pressure on iOS). Show the notice instead.
@@ -535,7 +608,7 @@ async function compressImage(file: File, removeBg: boolean): Promise<{ blob: Blo
       // Fallback for weaker phones: small model on CPU with a smaller input.
       const smaller = await resizeToJpeg(file, 480, 760);
       const cutout = await cutoutWithTimeout(smaller, "small", "cpu", 45_000);
-      return { blob: cutout, ext: "png", bgFailed: false };
+      return { blob: await trimTransparent(cutout), ext: "png", bgFailed: false };
     } catch {
       return { blob: compressed, ext: "jpg", bgFailed: true }; // Caller shows a visible notice.
     }
