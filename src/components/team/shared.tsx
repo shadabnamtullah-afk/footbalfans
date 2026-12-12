@@ -328,14 +328,14 @@ export function AuthPage({ initialMember }: { initialMember: Member | null }) {
                     />
                   </Field>
                 )}
-                <Field label="شماره واتساپ" help="شماره را با کد کشور وارد کن؛ مثلاً ‎+98">
+                <Field label="شماره واتساپ" help="شماره را با کد کشور وارد کن؛ مثلاً ‎+49">
                   <input
                     aria-label="شماره واتساپ"
                     dir="ltr"
                     type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+98 9•• ••• ••••"
+                    placeholder="+49 15•• ••• ••••"
                     autoComplete="tel"
                     required
                     maxLength={20}

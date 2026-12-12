@@ -17,8 +17,15 @@ describe("Footballfans membership rules", () => {
     expect(pinSchema.safeParse("12345").success).toBe(false);
   });
   it("normalizes a WhatsApp number as a unique international identifier", () => {
-    expect(normalizePhone("+98 912 345 6789")).toBe("989123456789");
-    expect(normalizePhone("۰۹۱۲۳۴۵۶۷۸۹")).toBe("989123456789");
+    // Germany is the default example; any country code is accepted.
+    expect(normalizePhone("+49 151 23456789")).toBe("4915123456789");
+    expect(normalizePhone("0049 151 23456789")).toBe("4915123456789");
+    expect(normalizePhone("0151 23456789")).toBe("4915123456789");
+    expect(normalizePhone("+49 (0)151 23456789")).toBe("4915123456789");
+    expect(normalizePhone("۰۱۵۱ ۲۳۴۵۶۷۸۹")).toBe("4915123456789");
+    expect(normalizePhone("+43 664 1234567")).toBe("436641234567");
+    // Already-stored international numbers stay unchanged (existing accounts).
+    expect(normalizePhone("4915123456789")).toBe("4915123456789");
   });
   it("approves the first registered account as admin", () => {
     expect(initialMembership(true)).toEqual({ role: "admin", status: "approved" });

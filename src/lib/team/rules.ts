@@ -5,9 +5,17 @@ export const digits = (value: string) =>
   value
     .replace(/[۰-۹]/g, (c) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(c)))
     .replace(/[٠-٩]/g, (c) => String("٠١٢٣٤٥٦٧٨٩".indexOf(c)));
+// Any country code is accepted and stored as plain international digits
+// (e.g. +49..., 0049... or a German local 015... all become 4915...).
+// Existing stored numbers are already in that form, so they keep working.
 export const normalizePhone = (value: string) => {
   const n = digits(value).replace(/[\s()+-]/g, "");
-  return n.startsWith("00") ? n.slice(2) : n.startsWith("09") ? `98${n.slice(1)}` : n;
+  const intl = n.startsWith("00") ? n.slice(2) : n;
+  // German local mobile (015x/016x/017x) -> +49 without the trunk 0.
+  if (/^01[5-7]/.test(intl)) return `49${intl.slice(1)}`;
+  // Written as +49 (0)15... -> drop the trunk 0 after the country code.
+  if (/^4901[5-7]/.test(intl)) return `49${intl.slice(3)}`;
+  return intl;
 };
 export const pinSchema = z
   .string()
